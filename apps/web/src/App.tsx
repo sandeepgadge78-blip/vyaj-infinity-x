@@ -53,10 +53,13 @@ export function App() {
   const navRef = useRef<NavState>(nav);
   navRef.current = nav;
 
-  // Apply Eye-Comfort Light / Dark Mode cleanly
+  // Apply 4-Theme Enterprise Design System cleanly
   useEffect(() => {
-    document.body.classList.toggle('light-mode', prefs.theme === 'light');
-  }, [prefs.theme]);
+    const activeTheme = prefs.enterpriseTheme || (prefs.theme === 'light' ? 'professional-light' : 'midnight-enterprise');
+    document.documentElement.setAttribute('data-theme', activeTheme);
+    document.body.setAttribute('data-theme', activeTheme);
+    document.body.classList.toggle('light-mode', activeTheme === 'professional-light' || prefs.theme === 'light');
+  }, [prefs.enterpriseTheme, prefs.theme]);
 
   // Global Redacted Error Monitor & Safe Crash Recovery Banner
   useEffect(() => attachGlobalErrorMonitor(() => setCrashBanner(true)), []);
@@ -146,10 +149,22 @@ export function App() {
       history.replaceState({vyaj: 'base'}, '');
       history.pushState({vyaj: 'guard'}, '');
     }
+    let lastExitBackAt = 0;
     const onPop = () => {
       setNav(prev => {
         const res = navTransition(prev, {type: 'back'});
-        if (!res.state.locked && res.effect !== 'exit-request') history.pushState({vyaj: 'guard'}, '');
+        if (!res.state.locked && res.effect !== 'exit-request') {
+          history.pushState({vyaj: 'guard'}, '');
+        } else if (!res.state.locked && res.effect === 'exit-request') {
+          const now = Date.now();
+          if (now - lastExitBackAt <= 2000) {
+            try { window.close(); } catch { /* browser tab ignore */ }
+          } else {
+            lastExitBackAt = now;
+            setToast('अ‍ॅप बंद करण्यासाठी पुन्हा Back दाबा.');
+            history.pushState({vyaj: 'guard'}, '');
+          }
+        }
         return res.state;
       });
     };

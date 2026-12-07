@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.web.vyaj_infinity_x_prod.twa",
+        "sha256_cert_fingerprints": ["1B:0A:04:E4:5B:25:AD:F6:F1:4A:E7:15:D4:B8:5D:55:84:79:54:51:2A:AD:08:2F:C4:FF:8D:51:E8:35:20:44"]
+      }
+    }]
