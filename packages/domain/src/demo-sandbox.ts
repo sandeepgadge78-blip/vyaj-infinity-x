@@ -11,7 +11,7 @@ export function buildDemoSandboxEvents(today: string): readonly BusinessEvent[] 
   const tomorrow = shiftIsoDate(effectiveToday, 1);
   const inThreeDays = shiftIsoDate(effectiveToday, 3);
 
-  return Object.freeze([
+  const events: BusinessEvent[] = [
     {
       kind: 'business.profile',
       id: 'demo_bp_1',
@@ -237,5 +237,7 @@ export function buildDemoSandboxEvents(today: string): readonly BusinessEvent[] 
       expectedAmount: parseRupees('5000'),
       note: 'उधारी परतफेड वायदा'
     }
-  ]);
+  ];
+  events.sort((a, b) => a.date.localeCompare(b.date));
+  return Object.freeze(events);
 }

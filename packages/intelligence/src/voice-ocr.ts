@@ -80,7 +80,8 @@ function parseDraftCommon(ledger: BusinessLedger, source: 'voice' | 'ocr', rawTe
   }
 
   const tokens = clean
-    .replace(/[^A-Za-z\u0900-\u097F0-9]+/g, ' ')
+// eslint-disable-next-line no-misleading-character-class
+    .replace(new RegExp("[^A-Za-z\\u0900-\\u097F0-9]+", "g"), ' ')
     .split(' ')
     .filter(t => t.length >= 3 && !/^(?:rs|inr|upi|bank|cash|paid|received|रुपये|जमा|रोख|बँक|आले|दिले|हजार)$/i.test(t));
 

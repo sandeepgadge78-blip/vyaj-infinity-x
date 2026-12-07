@@ -94,7 +94,8 @@ export function UdhaariView({ledger, mask, onCommit, onNotifyError}: UdhaariView
           accountId: u.id,
           destinationLoanId: newStableId('ln'),
           amount: convAmount,
-          loanLabel: `${u.label} (रूपांतरित)`,
+          destinationLabel: `${u.label} (रूपांतरित)`,
+          partial: (convAmount) < u.outstanding,
           terms: {rate, period: 'monthly', method: 'reducing', flatBase: null, fixedMonthly: null},
           compoundEnabled: false
         }],

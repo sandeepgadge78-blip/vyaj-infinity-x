@@ -473,6 +473,7 @@ export function Customer360View({
 
   async function handleProfileSave(e: FormEvent) {
     e.preventDefault();
+    if (!c360) return;
     await onCommit(
       [{
         kind: 'profile.update',

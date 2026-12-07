@@ -18,5 +18,13 @@ export default tseslint.config(
       'no-constant-condition': 'error',
       '@typescript-eslint/no-unused-vars': ['error', {argsIgnorePattern: '^_'}]
     }
+  },
+  {
+    files: ['apps/web/public/sw.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'script',
+      globals: {...globals.serviceworker}
+    }
   }
 );

@@ -7,7 +7,7 @@ describe('Segmented Store (100k+ Capacity) & VYAJBKP1 Archive', () => {
     const store = createSegmentedStore({port: createMemorySegmentPort(), owner: 'owner1', stream: 'ledger', key, segmentSize: 20});
 
     const init = await store.initialize();
-    let rev = init.revision;
+    let rev: number = init.revision;
     let anchor = init.anchor;
 
     // Append 55 events in batches (crosses 3 segments of size 20)

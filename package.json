@@ -7,9 +7,9 @@
     "node": ">=22.0.0 <25"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5173",
+    "dev": "vite --host localhost --port 5173",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "preview": "vite preview --host localhost --port 4173",
     "typecheck": "tsc --noEmit",
     "lint": "eslint packages apps tests",
     "test": "vitest run",

@@ -22,7 +22,8 @@ function crc32(bytes: Uint8Array): number {
 
 function escapeXml(value: string): string {
   return value
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/gu, '\ufffd')
+// eslint-disable-next-line no-control-regex
+    .replace(new RegExp("[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ufffe\\uffff]", "gu"), '\ufffd')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -132,7 +133,7 @@ export function buildWorkbookBytes(sheets: readonly XlsxSheetSpec[]): Uint8Array
 
   sheets.forEach((s, idx) => {
     const n = idx + 1;
-    const safeName = s.name.replace(/[\[\]*?:/\\]/g, '_').slice(0, 31) || `Sheet${n}`;
+    const safeName = s.name.replace(/[[\]*?:/\\]/g, '_').slice(0, 31) || `Sheet${n}`;
     files.push([`xl/worksheets/sheet${n}.xml`, buildWorksheetXml(s.rows)]);
     overrides.push(`<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
     rels.push(`<Relationship Id="rId${n}" Type="${NS_REL}/worksheet" Target="worksheets/sheet${n}.xml"/>`);

@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-Write-Host "=== VYAJ INFINITY X v2.2.1 Audited — Full Release Verification ===" -ForegroundColor Cyan
+Write-Host "=== VYAJ INFINITY X v2.2.1 Audited - Full Release Verification ===" -ForegroundColor Cyan
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     Write-Error "Node.js 22+ required."

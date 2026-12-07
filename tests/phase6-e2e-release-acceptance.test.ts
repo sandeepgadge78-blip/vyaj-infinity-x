@@ -222,7 +222,7 @@ describe('Phase 6: End-to-End Release Acceptance, Reversible Legacy Migration & 
     const port = createMemorySegmentPort();
     const store = createSegmentedStore({port, owner: 'scale_owner', stream: 'ledger', key, segmentSize: 500});
     const init = await store.initialize();
-    let rev = init.revision;
+    let rev: number = init.revision;
     let anchor = init.anchor;
 
     const ledger = new BusinessLedger('scale_owner');

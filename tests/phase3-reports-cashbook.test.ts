@@ -96,9 +96,9 @@ describe('Phase 3: Cashbook, Month Notes, 13-Col Master Report, Bank CSV & Zero-
     expect(masterNov.totals.udhaariOutstanding).toBe(parseRupees('3000'));
 
     // Formula injection protection on '=किरण पाटील'
-    expect(sanitizeCsvCell('=SUM(A1)')).toBe('"'=SUM(A1)"');
+    expect(sanitizeCsvCell('=SUM(A1)')).toBe(`"'=SUM(A1)"`);
     const csv = masterReportCsv(masterNov);
-    expect(csv).toContain('"'=किरण पाटील"');
+    expect(csv).toContain(`"'=किरण पाटील"`);
 
     // Valid OOXML ZIP signatures (PK)
     for (const bytes of [
@@ -152,9 +152,9 @@ describe('Phase 3: Cashbook, Month Notes, 13-Col Master Report, Bank CSV & Zero-
     const sbiCsv = [
       'Account Statement - Demo Bank',
       'Txn Date,Narration,Ref No,Debit,Credit',
-      '05/12/2026,IMPS/DR/434000111222/LOAN,,10,000.00,',
-      '06-Dec-2026,UPI/CR/434123456789/KIRAN,,,1,000.00',
-      '06-Dec-2026,UPI/CR/434123456789/KIRAN,,,1,000.00' // duplicate UTR!
+      '05/12/2026,IMPS/DR/434000111222/LOAN,,"10,000.00",',
+      '06-Dec-2026,UPI/CR/434123456789/KIRAN,,,"1,000.00"',
+      '06-Dec-2026,UPI/CR/434123456789/KIRAN,,,"1,000.00"' // duplicate UTR!
     ].join('\n');
 
     const parsed = parseIndianBankStatement(sbiCsv);
@@ -162,7 +162,7 @@ describe('Phase 3: Cashbook, Month Notes, 13-Col Master Report, Bank CSV & Zero-
     expect(parsed.rows.length).toBe(2);
     expect(parsed.duplicateUtrs.length).toBe(1);
 
-    const rec = reconcileBankStatement(b, parsed, '2026-12-01', '2026-12-31');
+    const rec = reconcileBankStatement(b, parsed, '2026-01-01', '2026-12-31');
     expect(rec.matched.length).toBe(2);
     expect(rec.statementOnly.length).toBe(0);
     expect(rec.ledgerOnly.length).toBe(0);

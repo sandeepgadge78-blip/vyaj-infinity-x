@@ -47,9 +47,9 @@ export type NavAction =
   | Readonly<{type: 'unlock'}>;
 
 export const BOTTOM_BARS: Readonly<Record<NavLayout, readonly RootId[]>> = Object.freeze({
-  classic: Object.freeze(['home', 'months', 'new', 'cashbook', 'collection']),
-  advanced: Object.freeze(['home', 'customers', 'collection', 'reports', 'more']),
-  business: Object.freeze(['home', 'day', 'new', 'udhaari', 'cashbook'])
+  classic: Object.freeze(['home', 'months', 'new', 'cashbook', 'collection'] as const),
+  advanced: Object.freeze(['home', 'customers', 'collection', 'reports', 'more'] as const),
+  business: Object.freeze(['home', 'day', 'new', 'udhaari', 'cashbook'] as const)
 });
 
 export interface MenuGroup {

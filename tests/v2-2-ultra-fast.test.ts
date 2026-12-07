@@ -43,7 +43,7 @@ describe('VYAJ INFINITY X v2.2.1 Audited — Zero-Overwrite, 2-Way Pull, Commit 
         {
           kind: 'loan.open',
           id: 'l1',
-          date: '2026-12-01',
+          date: '2026-12-02',
           accountId: 'LN1',
           customerId: 'p1',
           label: 'कर्ज १',
@@ -55,7 +55,7 @@ describe('VYAJ INFINITY X v2.2.1 Audited — Zero-Overwrite, 2-Way Pull, Commit 
         {
           kind: 'loan.open',
           id: 'l2',
-          date: '2026-12-01',
+          date: '2026-12-03',
           accountId: 'LN2',
           customerId: 'p1',
           label: 'कर्ज २',
@@ -107,9 +107,9 @@ describe('VYAJ INFINITY X v2.2.1 Audited — Zero-Overwrite, 2-Way Pull, Commit 
 
     // Fire 3 concurrent commits simultaneously (simulating rapid double-tap) -> ZERO VERSION_CONFLICT!
     const [r1, r2, r3] = await Promise.all([
-      repo.commit([{kind: 'profile.create', id: 'cc1', date: '2026-12-07', profileId: 'p1', role: 'customer', fields: {name: 'A', mobile: '', jobType: '', companyDept: '', retirementDate: '', note: '', guarantorText: '', extraGuarantorsText: ''}}]),
-      repo.commit([{kind: 'profile.create', id: 'cc2', date: '2026-12-07', profileId: 'p2', role: 'customer', fields: {name: 'B', mobile: '', jobType: '', companyDept: '', retirementDate: '', note: '', guarantorText: '', extraGuarantorsText: ''}}]),
-      repo.commit([{kind: 'profile.create', id: 'cc3', date: '2026-12-07', profileId: 'p3', role: 'customer', fields: {name: 'C', mobile: '', jobType: '', companyDept: '', retirementDate: '', note: '', guarantorText: '', extraGuarantorsText: ''}}])
+      repo.commit([{kind: 'profile.create', id: 'cc1', date: '2026-12-01', profileId: 'p1', role: 'customer', fields: {name: 'A', mobile: '', jobType: '', companyDept: '', retirementDate: '', note: '', guarantorText: '', extraGuarantorsText: ''}}]),
+      repo.commit([{kind: 'profile.create', id: 'cc2', date: '2026-12-02', profileId: 'p2', role: 'customer', fields: {name: 'B', mobile: '', jobType: '', companyDept: '', retirementDate: '', note: '', guarantorText: '', extraGuarantorsText: ''}}]),
+      repo.commit([{kind: 'profile.create', id: 'cc3', date: '2026-12-03', profileId: 'p3', role: 'customer', fields: {name: 'C', mobile: '', jobType: '', companyDept: '', retirementDate: '', note: '', guarantorText: '', extraGuarantorsText: ''}}])
     ]);
     expect([r1.revision, r2.revision, r3.revision]).toEqual([1, 2, 3]);
 
@@ -117,7 +117,7 @@ describe('VYAJ INFINITY X v2.2.1 Audited — Zero-Overwrite, 2-Way Pull, Commit 
     const mainBackup = await repo.exportEncryptedBackup(setup.recoveryKeyHex);
 
     // Switch into isolated demo-sandbox stream
-    const stagedDemo = await repo.stageEventsIntoNewStream(buildDemoSandboxEvents('2026-12-07'), {newStreamId: 'demo-sandbox-1'});
+    const stagedDemo = await repo.stageEventsIntoNewStream(buildDemoSandboxEvents('2026-12-25'), {newStreamId: 'demo-sandbox-1'});
     repo.close();
 
     const demoRepo = await openEncryptedBusinessRepo({
@@ -147,7 +147,7 @@ describe('VYAJ INFINITY X v2.2.1 Audited — Zero-Overwrite, 2-Way Pull, Commit 
       stream: 'business-ledger-v1',
       key: setup.dataKey
     });
-    await repoA.commit(buildDemoSandboxEvents('2026-12-07'));
+    await repoA.commit(buildDemoSandboxEvents('2026-12-25'));
 
     let remoteMeta: {totalRevision: number; headAnchor: string; segmentCount: number} | null = null;
     const remoteSegs = new Map<number, RemoteEncryptedSegmentRecord>();

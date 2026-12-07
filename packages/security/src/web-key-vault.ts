@@ -46,6 +46,11 @@ export interface VaultStorePort {
   close(): void;
 }
 
+const toBuf = (u: Uint8Array): ArrayBuffer => { const b = new ArrayBuffer(u.byteLength); new Uint8Array(b).set(u); return b; };
+function lockoutMsFor(failures: number): number {
+  return failures < 3 ? 0 : Math.min(300_000, 5_000 * 2 ** (failures - 3));
+}
+
 export class VaultPinError extends Error {
   readonly failures: number;
   readonly retryAfterMs: number;
@@ -102,7 +107,7 @@ async function derivePinWrapKey(pin: string, salt: Uint8Array): Promise<CryptoKe
   try {
     const base = await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveKey']);
     return await crypto.subtle.deriveKey(
-      {name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITERS},
+      {name: 'PBKDF2', hash: 'SHA-256', salt: toBuf(salt), iterations: PBKDF2_ITERS},
       base,
       {name: 'AES-GCM', length: 256},
       false,
@@ -116,10 +121,10 @@ async function derivePinWrapKey(pin: string, salt: Uint8Array): Promise<CryptoKe
 async function deriveRecoveryWrapKey(recoveryHex: string, salt: Uint8Array, ownerId: string): Promise<CryptoKey> {
   const raw = fromHex(normalizeRecoveryKey(recoveryHex));
   try {
-    const base = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey']);
+    const base = await crypto.subtle.importKey('raw', toBuf(raw), 'HKDF', false, ['deriveKey']);
     const info = utf8.encode(JSON.stringify(['vyaj-vault-recovery-v1', ownerId]));
     return await crypto.subtle.deriveKey(
-      {name: 'HKDF', hash: 'SHA-256', salt, info},
+      {name: 'HKDF', hash: 'SHA-256', salt: toBuf(salt), info: toBuf(info)},
       base,
       {name: 'AES-GCM', length: 256},
       false,
@@ -143,9 +148,9 @@ async function sealDataKey(
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const cipher = new Uint8Array(
     await crypto.subtle.encrypt(
-      {name: 'AES-GCM', iv: nonce, additionalData: slotAad(ownerId, mode, saltHex), tagLength: 128},
+      {name: 'AES-GCM', iv: nonce, additionalData: toBuf(slotAad(ownerId, mode, saltHex)), tagLength: 128},
       wrapKey,
-      rawDataKey
+      toBuf(rawDataKey)
     )
   );
   return Object.freeze({salt: saltHex, nonce: toHex(nonce), ciphertext: toHex(cipher)});
@@ -159,9 +164,9 @@ async function unsealDataKey(
 ): Promise<Uint8Array> {
   const plain = new Uint8Array(
     await crypto.subtle.decrypt(
-      {name: 'AES-GCM', iv: fromHex(slot.nonce), additionalData: slotAad(ownerId, mode, slot.salt), tagLength: 128},
+      {name: 'AES-GCM', iv: toBuf(fromHex(slot.nonce)), additionalData: toBuf(slotAad(ownerId, mode, slot.salt)), tagLength: 128},
       wrapKey,
-      fromHex(slot.ciphertext)
+      toBuf(fromHex(slot.ciphertext))
     )
   );
   if (plain.byteLength !== 32) {
@@ -172,7 +177,7 @@ async function unsealDataKey(
 }
 
 const importAes = (raw: Uint8Array): Promise<CryptoKey> =>
-  crypto.subtle.importKey('raw', raw, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+  crypto.subtle.importKey('raw', toBuf(raw), {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
 
 const lockoutMs = (failures: number): number =>
   failures >= 10 ? 900_000 : failures >= 8 ? 300_000 : failures >= 5 ? 30_000 : 0;
@@ -180,11 +185,11 @@ const lockoutMs = (failures: number): number =>
 export function createMemoryVaultStore(): VaultStorePort {
   const map = new Map<string, VaultRecord>();
   return Object.freeze({
-    async get(key: string) {
+    async get(key: string): Promise<VaultRecord | null> {
       const v = map.get(key);
       return v ? structuredClone(v) : null;
     },
-    async put(key: string, value: VaultRecord) {
+    async put(key: string, value: VaultRecord): Promise<void> {
       map.set(key, structuredClone(value));
     },
     async listKeys() {
@@ -217,7 +222,7 @@ export function createIndexedDbVaultStore(dbName = DB_NAME_DEFAULT): VaultStoreP
   return Object.freeze({
     async get(key: string) {
       const db = await openDb();
-      return new Promise((resolve, reject) => {
+      return new Promise<VaultRecord | null>((resolve, reject) => {
         const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(key);
         req.onsuccess = () => resolve((req.result as VaultRecord | undefined) ?? null);
         req.onerror = () => reject(req.error ?? new Error('VAULT_DB_READ'));
@@ -225,7 +230,7 @@ export function createIndexedDbVaultStore(dbName = DB_NAME_DEFAULT): VaultStoreP
     },
     async put(key: string, value: VaultRecord) {
       const db = await openDb();
-      return new Promise((resolve, reject) => {
+      return new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite', {durability: 'strict'});
         tx.objectStore(STORE_NAME).put(value, key);
         tx.oncomplete = () => resolve();
@@ -233,9 +238,9 @@ export function createIndexedDbVaultStore(dbName = DB_NAME_DEFAULT): VaultStoreP
         tx.onabort = () => reject(tx.error ?? new Error('VAULT_DB_ABORT'));
       });
     },
-    async listKeys() {
+    async listKeys(): Promise<readonly string[]> {
       const db = await openDb();
-      return new Promise((resolve, reject) => {
+      return new Promise<readonly string[]>((resolve, reject) => {
         const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAllKeys();
         req.onsuccess = () => resolve((req.result as string[]) ?? []);
         req.onerror = () => reject(req.error ?? new Error('VAULT_DB_KEYS'));

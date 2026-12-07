@@ -102,9 +102,9 @@ export async function openEncryptedBusinessRepo(config: {
       segmentSize: config.segmentSize
     });
     const init = await targetStore.initialize();
-    let curRev = init.revision;
+    let curRev: number = init.revision;
     let curAnchor = init.anchor;
-    let curSegs = init.segments;
+    let curSegs: number = init.segments;
 
     for (let i = 0; i < wires.length; i += 64) {
       const w = await targetStore.appendWires(wires.slice(i, i + 64), curRev, curAnchor);
@@ -220,7 +220,7 @@ export async function openEncryptedBusinessRepo(config: {
     openBackupForSandbox,
 
     // Safe staged cutover: restores verified backup into a brand-new stream so existing stream stays untouched for rollback.
-    async stageRestoreIntoNewStream(bytes: Uint8Array, recoveryKeyHex: string, options = {}) {
+    async stageRestoreIntoNewStream(bytes: Uint8Array, recoveryKeyHex: string, options: {expectedStream?: string; newStreamId?: string} = {}) {
       const {payload, fingerprint, sandboxLedger} = await openBackupForSandbox(bytes, recoveryKeyHex, options.expectedStream);
       const newStream = options.newStreamId ?? `business-ledger-r${Date.now()}`;
       const staged = await writeLogIntoNewStream(payload.log, newStream, fingerprint);
@@ -229,7 +229,7 @@ export async function openEncryptedBusinessRepo(config: {
     },
 
     // Safe staged cutover for verified migrated or demo events into a brand-new encrypted stream.
-    async stageEventsIntoNewStream(events: readonly BusinessEvent[], options = {}) {
+    async stageEventsIntoNewStream(events: readonly BusinessEvent[], options: {newStreamId?: string} = {}) {
       if (!Array.isArray(events) || events.length === 0) throw new RangeError('STAGE_EVENTS_EMPTY');
       const sandbox = new BusinessLedger(config.owner);
       for (let i = 0; i < events.length; i += 64) {
@@ -243,7 +243,7 @@ export async function openEncryptedBusinessRepo(config: {
 
     // Safe 2-Way Cloud Pull: cryptographically verifies remote segments under original stream AAD + Trial Balance,
     // then seals verified wires into a brand-new local stream (never overwrites active local stream).
-    async stagePulledSegments(args) {
+    async stagePulledSegments(args: {remoteStream: string; remoteRevision: number; expectedHeadAnchor: string; segments: readonly SealedSegment[]; targetLocalStream?: string}) {
       const opened = await verifyAndOpenRemoteSegments({
         owner: config.owner,
         stream: args.remoteStream,

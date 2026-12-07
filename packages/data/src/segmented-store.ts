@@ -51,8 +51,9 @@ export interface SegmentPort {
   close(): void;
 }
 
+const toBuf = (u: Uint8Array): ArrayBuffer => { const b = new ArrayBuffer(u.byteLength); new Uint8Array(b).set(u); return b; };
 const toHex = (b: Uint8Array): string => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
-const sha256Hex = async (data: Uint8Array): Promise<string> => toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', data)));
+const sha256Hex = async (data: Uint8Array): Promise<string> => toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', toBuf(data))));
 
 function checkId(v: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/.test(v)) throw new RangeError('SEG_ID');
@@ -120,9 +121,9 @@ async function sealSegment(args: {
   try {
     const ciphertext = new Uint8Array(
       await crypto.subtle.encrypt(
-        {name: 'AES-GCM', iv: nonce, additionalData: segAad(args.owner, args.stream, args.index, args.startRev, endRev, args.prevHash), tagLength: 128},
+        {name: 'AES-GCM', iv: toBuf(nonce), additionalData: toBuf(segAad(args.owner, args.stream, args.index, args.startRev, endRev, args.prevHash)), tagLength: 128},
         args.key,
-        plain
+        toBuf(plain)
       )
     );
     const hash = await computeSegmentHash(args.owner, args.stream, args.index, args.startRev, endRev, args.prevHash, nonce, ciphertext);
@@ -165,9 +166,9 @@ async function openSegment(
   if (hash !== expect.expectedHash) throw new Error('SEG_HASH_CONFLICT');
   const plain = new Uint8Array(
     await crypto.subtle.decrypt(
-      {name: 'AES-GCM', iv: nonce, additionalData: segAad(row.owner, row.stream, row.index, row.startRev, row.endRev, row.prevHash), tagLength: 128},
+      {name: 'AES-GCM', iv: toBuf(nonce), additionalData: toBuf(segAad(row.owner, row.stream, row.index, row.startRev, row.endRev, row.prevHash)), tagLength: 128},
       expect.key,
-      ciphertext
+      toBuf(ciphertext)
     )
   );
   try {
@@ -188,15 +189,15 @@ export function createMemorySegmentPort(): SegmentPort {
   const mk = (o: string, s: string) => `${o}\0${s}`;
   const sk = (o: string, s: string, i: number) => `${o}\0${s}\0${i}`;
   return Object.freeze({
-    async getManifest(owner, stream) {
+    async getManifest(owner: string, stream: string): Promise<SegmentManifest | null> {
       const v = manifests.get(mk(owner, stream));
       return v ? structuredClone(v) : null;
     },
-    async getSegment(owner, stream, index) {
+    async getSegment(owner: string, stream: string, index: number): Promise<SealedSegment | null> {
       const v = segments.get(sk(owner, stream, index));
       return v ? structuredClone(v) : null;
     },
-    async commitAtomic({owner, stream, expectedAnchor, nextManifest, writes}) {
+    async commitAtomic({owner, stream, expectedAnchor, nextManifest, writes}: Parameters<SegmentPort['commitAtomic']>[0]): Promise<void> {
       const cur = manifests.get(mk(owner, stream)) ?? null;
       if (expectedAnchor === null) {
         if (cur !== null) throw new Error('SEG_ALREADY_EXISTS');
@@ -230,25 +231,25 @@ export function createIndexedDbSegmentPort(dbName: string): SegmentPort {
     return dbPromise;
   };
   return Object.freeze({
-    async getManifest(owner, stream) {
+    async getManifest(owner: string, stream: string): Promise<SegmentManifest | null> {
       const db = await openDb();
-      return new Promise((res, rej) => {
+      return new Promise<SegmentManifest | null>((res, rej) => {
         const r = db.transaction('manifests', 'readonly').objectStore('manifests').get([owner, stream]);
         r.onsuccess = () => res((r.result as SegmentManifest | undefined) ?? null);
         r.onerror = () => rej(r.error ?? new Error('SEG_DB_READ'));
       });
     },
-    async getSegment(owner, stream, index) {
+    async getSegment(owner: string, stream: string, index: number): Promise<SealedSegment | null> {
       const db = await openDb();
-      return new Promise((res, rej) => {
+      return new Promise<SealedSegment | null>((res, rej) => {
         const r = db.transaction('segments', 'readonly').objectStore('segments').get([owner, stream, index]);
         r.onsuccess = () => res((r.result as SealedSegment | undefined) ?? null);
         r.onerror = () => rej(r.error ?? new Error('SEG_DB_READ'));
       });
     },
-    async commitAtomic({owner, stream, expectedAnchor, nextManifest, writes}) {
+    async commitAtomic({owner, stream, expectedAnchor, nextManifest, writes}: Parameters<SegmentPort['commitAtomic']>[0]): Promise<void> {
       const db = await openDb();
-      return new Promise((res, rej) => {
+      return new Promise<void>((res, rej) => {
         const tx = db.transaction(['manifests', 'segments'], 'readwrite', {durability: 'strict'});
         const mStore = tx.objectStore('manifests');
         const sStore = tx.objectStore('segments');

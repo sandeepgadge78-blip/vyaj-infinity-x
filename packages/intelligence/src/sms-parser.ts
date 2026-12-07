@@ -102,7 +102,8 @@ export function parseSmartSmsBatch(ledger: BusinessLedger, batchText: string, de
 
       // Extract alphabetic / Marathi name tokens >= 3 chars or mobile digits for candidate matching
       const tokens = norm
-        .replace(/[^A-Za-z\u0900-\u097F0-9]+/g, ' ')
+// eslint-disable-next-line no-misleading-character-class
+        .replace(new RegExp("[^A-Za-z\\u0900-\\u097F0-9]+", "g"), ' ')
         .split(' ')
         .filter(t => t.length >= 3 && !/^(?:rs|inr|upi|cr|dr|a\/c|bank|ref|utr|credited|debited|received|from|to|via|by|on|the|for|and|with|your|acct|imps|neft|rtgs)$/i.test(t));
 
