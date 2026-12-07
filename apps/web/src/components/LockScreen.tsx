@@ -80,7 +80,7 @@ export function LockScreen({initialized, businessName, onSetup, onConfirmSetupDo
           setError(`चुकीचा PIN (प्रयत्न #${err.failures}). डेटा सुरक्षित आहे.`);
         }
       } else {
-        setError(err instanceof Error ? err.message : 'कृती अयशस्वी झाली.');
+        if (err instanceof Error && err.message === 'VAULT_ALREADY_EXISTS') { setMode('unlock'); setError('या ब्राउझरवर व्हॉल्ट आधीच तयार आहे. कृपया तुमचा ६-अंकी PIN टाकून अनलॉक करा.'); } else { if (err instanceof Error && err.message === 'VAULT_ALREADY_EXISTS') { setMode('unlock'); setError('या ब्राउझरवर व्हॉल्ट आधीच तयार आहे. कृपया तुमचा ६-अंकी PIN टाकून अनलॉक करा.'); } else { if (err instanceof Error && err.message === 'VAULT_ALREADY_EXISTS') { setMode('unlock'); setError('या ब्राउझरवर व्हॉल्ट आधीच तयार आहे. तुमचा ६-अंकी PIN टाकून अनलॉक करा.'); } else { setError(err instanceof Error ? err.message : 'कृती अयशस्वी झाली.'); } } }
       }
     } finally {
       setBusy(false);
@@ -169,6 +169,17 @@ export function LockScreen({initialized, businessName, onSetup, onConfirmSetupDo
               👆 Fingerprint / Face अनलॉक
             </button>
           )}
+          {initialized && mode === 'setup' && (
+            <button type="button" className="link-btn" onClick={() => { setError(''); setMode('unlock'); }}>
+              आधीचा व्हॉल्ट आहे? PIN ने अनलॉक करा
+            </button>
+          )}
+          {initialized && mode === 'setup' && (
+            <button type="button" className="link-btn" onClick={() => { setError(''); setMode('unlock'); }}>
+              आधीचा व्हॉल्ट आहे? PIN ने अनलॉक करा
+            </button>
+          )}
+          {initialized && mode === 'setup' && (<button type="button" className="link-btn" onClick={() => { setError(''); setMode('unlock'); }}>आधीचा व्हॉल्ट आहे? PIN ने अनलॉक करा</button>)}
           {initialized && mode === 'unlock' && (
             <button type="button" className="link-btn" onClick={() => { setError(''); setMode('recover'); }}>
               PIN विसरलात? Recovery Key वापरा

@@ -157,7 +157,7 @@ export class ProductionFirebaseOwnerGateway {
 
   assertActiveLease(): true {
     const user = this.#currentVerifiedUser();
-    if (!this.#lease || this.#lease.user !== user || this.#now() >= this.#lease.until) {
+    if (!this.#lease || this.#lease.user.uid !== user.uid || this.#now() >= this.#lease.until) {
       this.#lease = null;
       throw new Error('IDENTITY_LEASE_REQUIRED');
     }

@@ -401,6 +401,7 @@ export function CloudSyncView({repo, pendingDueCount, onNotify, onNotifyError, o
     }
     setFbBusy(true);
     try {
+      await h.gateway.verifyOwnerSession();
       const sync = createFirestoreSegmentSync({
         localPort: repo.getSegmentPort(),
         remote: h.remoteTransport,
@@ -432,6 +433,7 @@ export function CloudSyncView({repo, pendingDueCount, onNotify, onNotifyError, o
     }
     setFbBusy(true);
     try {
+      await h.gateway.verifyOwnerSession();
       const sync = createFirestoreSegmentSync({
         localPort: repo.getSegmentPort(),
         remote: h.remoteTransport,
