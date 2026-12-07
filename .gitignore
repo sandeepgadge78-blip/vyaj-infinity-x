@@ -1,9 +1,7 @@
-node_modules/
-dist/
-.env
-.env.*
-*.enc.json
-*.vyajbkp
-*.keystore
-*.jks
-.DS_Store
+﻿node_modules
+dist
+.firebase
+.gradle
+.idea
+build
+local.properties

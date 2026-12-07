@@ -1,9 +1,14 @@
 // Adaptive Feature Manager, Operating Modes (Simple / Pro / Enterprise 360),
-// Eye-Comfort Theme (dark/light), Custom Dashboard Widget Layout, and Weekly Backup Snooze.
+// 4-Theme Enterprise Design System, Custom Dashboard Widget Layout, and Weekly Backup Snooze.
 // Non-financial device-local presentation settings only; NEVER disables security/validation guards.
 
 export type OperatingMode = 'simple' | 'pro' | 'enterprise360';
 export type ThemeMode = 'dark' | 'light';
+export type EnterpriseThemeId =
+  | 'midnight-enterprise'
+  | 'royal-black-gold'
+  | 'professional-light'
+  | 'emerald-business';
 
 export type FeatureFlagKey =
   | 'udhaari'
@@ -75,19 +80,21 @@ export const MODE_PRESETS: Readonly<Record<OperatingMode, Readonly<{labelMr: str
   })
 });
 
-export type DashboardWidgetId = 'kpis' | 'dualRings' | 'healthScore' | 'alerts' | 'quickActions';
+export type DashboardWidgetId = 'kpis' | 'dualRings' | 'annualChart' | 'healthScore' | 'alerts' | 'quickActions';
 
 export const DEFAULT_DASHBOARD_WIDGETS: readonly DashboardWidgetId[] = Object.freeze([
+  'quickActions',
   'kpis',
   'dualRings',
+  'annualChart',
   'healthScore',
-  'alerts',
-  'quickActions'
+  'alerts'
 ]);
 
 export interface AppPreferences {
   readonly mode: OperatingMode;
   readonly theme: ThemeMode;
+  readonly enterpriseTheme: EnterpriseThemeId;
   readonly overrides: Readonly<Partial<Record<FeatureFlagKey, boolean>>>;
   readonly widgetOrder: readonly DashboardWidgetId[];
   readonly hiddenWidgets: readonly DashboardWidgetId[];
@@ -101,6 +108,7 @@ export function defaultPreferences(): AppPreferences {
   return Object.freeze({
     mode: 'enterprise360',
     theme: 'dark',
+    enterpriseTheme: 'midnight-enterprise',
     overrides: Object.freeze({}),
     widgetOrder: DEFAULT_DASHBOARD_WIDGETS,
     hiddenWidgets: Object.freeze([]),
@@ -116,6 +124,13 @@ export function isFeatureActive(prefs: AppPreferences, key: FeatureFlagKey): boo
   return MODE_PRESETS[prefs.mode].features[key];
 }
 
+const VALID_ENTERPRISE_THEMES = new Set<EnterpriseThemeId>([
+  'midnight-enterprise',
+  'royal-black-gold',
+  'professional-light',
+  'emerald-business'
+]);
+
 export function sanitizePreferences(raw: unknown): AppPreferences {
   const def = defaultPreferences();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return def;
@@ -123,7 +138,20 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
   const mode: OperatingMode = obj['mode'] === 'simple' || obj['mode'] === 'pro' || obj['mode'] === 'enterprise360'
     ? obj['mode']
     : def.mode;
-  const theme: ThemeMode = obj['theme'] === 'light' ? 'light' : 'dark';
+
+  const rawEntTheme = obj['enterpriseTheme'];
+  let enterpriseTheme: EnterpriseThemeId =
+    typeof rawEntTheme === 'string' && VALID_ENTERPRISE_THEMES.has(rawEntTheme as EnterpriseThemeId)
+      ? (rawEntTheme as EnterpriseThemeId)
+      : obj['theme'] === 'light'
+        ? 'professional-light'
+        : 'midnight-enterprise';
+
+  const theme: ThemeMode =
+    enterpriseTheme === 'professional-light' || obj['theme'] === 'light' ? 'light' : 'dark';
+  if (obj['theme'] === 'light' && rawEntTheme === undefined) {
+    enterpriseTheme = 'professional-light';
+  }
 
   const validKeys = new Set<string>(Object.keys(MODE_PRESETS.enterprise360.features));
   const overrides: Partial<Record<FeatureFlagKey, boolean>> = {};
@@ -159,6 +187,7 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
   return Object.freeze({
     mode,
     theme,
+    enterpriseTheme,
     overrides: Object.freeze(overrides),
     widgetOrder: Object.freeze(widgetOrder),
     hiddenWidgets: Object.freeze(hiddenWidgets),

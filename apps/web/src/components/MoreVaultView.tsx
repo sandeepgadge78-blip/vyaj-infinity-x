@@ -8,6 +8,7 @@ import {
   type AppPreferences,
   type DashboardWidgetId,
   type FeatureFlagKey,
+  type EnterpriseThemeId,
   type OperatingMode
 } from '@vyaj/security';
 import {newStableId, todayIstIso, type BusinessEvent, type BusinessLedger} from '@vyaj/domain';
@@ -48,6 +49,7 @@ const WIDGET_LABELS: Readonly<Record<DashboardWidgetId, string>> = Object.freeze
   kpis: 'मुख्य पोर्टफोलिओ आकडे (KPIs)',
   dualRings: 'Dual-Ring वसुली व बाकी प्रोग्रेस बार्स',
   healthScore: 'Business Health Score (0–100)',
+  annualChart: '१२-महिन्यांचा कामगिरी आलेख',
   alerts: 'वायदे अलर्ट्स पट्टी',
   quickActions: 'त्वरित कृती बटणे'
 });
@@ -212,12 +214,29 @@ export function MoreVaultView({
                   {MODE_PRESETS[m].labelMr}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => onUpdatePrefs({...prefs, theme: prefs.theme === 'dark' ? 'light' : 'dark'})}
-              >
-                {prefs.theme === 'dark' ? '☀️ Eye-Comfort Light Mode' : '🌙 Dark Mode'}
-              </button>
+              {(
+                [
+                  {id: 'midnight-enterprise', label: '🌌 Midnight Enterprise (Default)'},
+                  {id: 'royal-black-gold', label: '👑 Royal Black & Gold'},
+                  {id: 'professional-light', label: '☀️ Professional Light'},
+                  {id: 'emerald-business', label: '🌲 Emerald Business'}
+                ] as readonly {id: EnterpriseThemeId; label: string}[]
+              ).map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={prefs.enterpriseTheme === t.id}
+                  onClick={() =>
+                    onUpdatePrefs({
+                      ...prefs,
+                      enterpriseTheme: t.id,
+                      theme: t.id === 'professional-light' ? 'light' : 'dark'
+                    })
+                  }
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
             <div className="muted">{MODE_PRESETS[prefs.mode].descMr}</div>
 
