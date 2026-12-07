@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Replace OWNER_UID_HERE with verified Firebase UID before manual deploy.
+    function isVerifiedOwner(uid) {
+      return request.auth != null
+        && uid == 'OWNER_UID_HERE'
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider in ['password', 'google.com'];
+    }
+
+    match /users/{uid}/ledgerSegments/{segmentId} {
+      allow get, list: if isVerifiedOwner(uid);
+      allow create: if isVerifiedOwner(uid)
+        && request.resource.data.keys().hasOnly(['version', 'stream', 'index', 'startRev', 'endRev', 'prevHash', 'hash', 'nonce', 'ciphertext', 'updatedAt'])
+        && request.resource.data.version == 1
+        && request.resource.data.index is int && request.resource.data.index >= 0 && request.resource.data.index < 200
+        && request.resource.data.endRev >= request.resource.data.startRev
+        && request.resource.data.hash is string && request.resource.data.hash.size() == 64
+        && request.resource.data.ciphertext is string && request.resource.data.ciphertext.size() <= 900000;
+      allow update, delete: if false;
+    }
+
+    match /users/{uid}/ledgerMeta/{streamId} {
+      allow get: if isVerifiedOwner(uid);
+      allow create: if isVerifiedOwner(uid)
+        && request.resource.data.keys().hasOnly(['version', 'totalRevision', 'headAnchor', 'segmentCount', 'updatedAt'])
+        && request.resource.data.version == 1
+        && request.resource.data.totalRevision is int && request.resource.data.totalRevision >= 0
+        && request.resource.data.headAnchor is string && request.resource.data.headAnchor.size() == 64;
+      allow update: if isVerifiedOwner(uid)
+        && request.resource.data.keys().hasOnly(['version', 'totalRevision', 'headAnchor', 'segmentCount', 'updatedAt'])
+        && request.resource.data.totalRevision > resource.data.totalRevision
+        && request.resource.data.headAnchor is string && request.resource.data.headAnchor.size() == 64;
+      allow list, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["packages/**/*.ts", "apps/web/src/**/*.ts", "apps/web/src/**/*.tsx", "tests/**/*.ts", "vite.config.ts", "vitest.config.ts"]
+}

@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": {
+      "@vyaj/financial-core": ["packages/financial-core/src/index.ts"],
+      "@vyaj/security": ["packages/security/src/index.ts"],
+      "@vyaj/data": ["packages/data/src/index.ts"],
+      "@vyaj/domain": ["packages/domain/src/index.ts"],
+      "@vyaj/reports": ["packages/reports/src/index.ts"],
+      "@vyaj/guardian": ["packages/guardian/src/index.ts"],
+      "@vyaj/intelligence": ["packages/intelligence/src/index.ts"],
+      "@vyaj/migration": ["packages/migration/src/index.ts"],
+      "@vyaj/cloud": ["packages/cloud/src/index.ts"]
+    }
+  }
+}

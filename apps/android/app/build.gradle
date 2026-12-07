@@ -1,0 +1,77 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.vyaj.infinity.x'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.vyaj.infinity.x'
+        minSdk 28
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = System.getenv('VYAJ_KEYSTORE_PATH')
+            if (ksPath != null && !ksPath.trim().isEmpty()) {
+                storeFile file(ksPath)
+                storePassword System.getenv('VYAJ_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('VYAJ_KEY_ALIAS')
+                keyPassword System.getenv('VYAJ_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            def ksPath = System.getenv('VYAJ_KEYSTORE_PATH')
+            if (ksPath != null && !ksPath.trim().isEmpty()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = [layout.buildDirectory.dir('generated/web-assets')]
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.biometric:biometric:1.1.0'
+    implementation 'androidx.work:work-runtime:2.10.0'
+}
+
+def builtWebDir = rootProject.file('../../dist/web')
+tasks.register('copyVerifiedWebBundle', Sync) {
+    doFirst {
+        if (!new File(builtWebDir, 'index.html').isFile()) {
+            throw new GradleException('Run "npm run verify" from repository root before building Android APK.')
+        }
+    }
+    from builtWebDir
+    into layout.buildDirectory.dir('generated/web-assets')
+}
+
+tasks.named('preBuild').configure {
+    dependsOn 'copyVerifiedWebBundle'
+}

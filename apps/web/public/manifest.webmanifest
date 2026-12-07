@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "VYAJ INFINITY X — व्याज हिशोब वही",
+  "short_name": "VYAJ X",
+  "description": "Offline-first banking-grade interest & loan ledger.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "lang": "mr",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
