@@ -56,7 +56,7 @@ export type NavAction =
 
 export const BOTTOM_BARS: Readonly<Record<NavLayout, readonly RootId[]>> = Object.freeze({
   classic: Object.freeze(['home', 'months', 'new', 'cashbook', 'collection'] as const),
-  advanced: Object.freeze(['home', 'customers', 'transactions', 'reports', 'hub'] as const),
+  advanced: Object.freeze(['home', 'months', 'new', 'cashbook', 'collection'] as const),
   business: Object.freeze(['home', 'day', 'new', 'udhaari', 'cashbook'] as const)
 });
 

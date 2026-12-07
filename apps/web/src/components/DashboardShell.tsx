@@ -4,23 +4,21 @@ import {
   isFeatureActive,
   MODE_PRESETS,
   type AppPreferences,
-  type DashboardWidgetId,
   type EnterpriseThemeId,
   type OperatingMode
 } from '@vyaj/security';
 import {todayIstIso, type BusinessEvent, type BusinessLedger, type EncryptedBusinessRepo} from '@vyaj/domain';
-import {computeBusinessHealthScore} from '@vyaj/intelligence';
+import {computeBusinessHealthScore, portfolioAgeingAndRisk} from '@vyaj/intelligence';
 import {
   BOTTOM_BARS,
-  ENTERPRISE_MODULES,
   getPrimarySection,
-  NINE_MENU_GROUPS,
   type NavAction,
   type NavState,
   type RootId
 } from '../navigation/router.js';
 import {CustomersView} from './CustomersView.js';
 import {CollectionDayView} from './CollectionDayView.js';
+import {InlineCustomerCards} from './InlineCustomerCards.js';
 import {
   BusinessAnalyticsView,
   CapitalManagementView,
@@ -32,7 +30,6 @@ import {
 } from './EnterpriseModulesView.js';
 import type {VaultStreamInfo} from './GuardianView.js';
 
-// Lazy-load secondary & heavy modules (including Firebase SDK) so initial boot is instant!
 const Customer360View = lazy(() => import('./Customer360View.js').then(m => ({default: m.Customer360View})));
 const UdhaariView = lazy(() => import('./UdhaariView.js').then(m => ({default: m.UdhaariView})));
 const MoreVaultView = lazy(() => import('./MoreVaultView.js').then(m => ({default: m.MoreVaultView})));
@@ -104,36 +101,41 @@ interface DashboardShellProps {
   readonly onLockNow: () => void;
 }
 
-const ROOT_LABELS: Record<RootId, string> = {
-  home: '🏠 Home',
-  months: '🔒 महिने',
-  customers: '👥 Customers',
-  collection: '💰 वसुली',
-  reports: '📊 Reports',
-  more: '⚙️ सेटिंग्ज',
-  day: '📅 दिवस',
-  udhaari: '🤝 उधारी',
-  cashbook: '📒 कॅशबुक',
-  new: '➕ नवीन',
-  calculator: '🧮 कॅल्क्युलेटर',
-  smart: '🔔 स्मार्ट',
-  guardian: '🛡️ गार्डियन',
-  cloud: '☁️ क्लाउड',
-  capital: '🏦 भांडवल',
-  interest: '💹 व्याज',
-  transactions: '🧾 Transactions',
-  notes: '📝 नोंदी',
-  analytics: '📈 विश्लेषण',
-  security: '🛡️ सुरक्षा',
-  hub: '☰ More'
+const BOTTOM_TAB_META: Readonly<Record<RootId, {icon: string; label: string}>> = {
+  home: {icon: '🏠', label: 'Home'},
+  months: {icon: '📅', label: 'Months'},
+  new: {icon: '➕', label: 'नवीन'},
+  cashbook: {icon: '📒', label: 'कॅशबुक'},
+  collection: {icon: '💰', label: 'वसुली'},
+  customers: {icon: '👥', label: 'ग्राहक'},
+  reports: {icon: '📊', label: 'रिपोर्ट्स'},
+  more: {icon: '⚙️', label: 'सेटिंग्ज'},
+  day: {icon: '📅', label: 'दिवस'},
+  udhaari: {icon: '🤝', label: 'उधारी'},
+  calculator: {icon: '🧮', label: 'EMI'},
+  smart: {icon: '🔔', label: 'स्मार्ट'},
+  guardian: {icon: '🛡️', label: 'Guardian'},
+  cloud: {icon: '☁️', label: 'क्लाउड'},
+  capital: {icon: '🏦', label: 'भांडवल'},
+  interest: {icon: '💹', label: 'व्याज'},
+  transactions: {icon: '🧾', label: 'व्यवहार'},
+  notes: {icon: '📝', label: 'नोंदी'},
+  analytics: {icon: '📈', label: 'Analytics'},
+  security: {icon: '🛡️', label: 'सुरक्षा'},
+  hub: {icon: '☰', label: 'More'}
 };
 
-const THEME_OPTIONS: readonly {id: EnterpriseThemeId; labelMr: string}[] = [
-  {id: 'midnight-enterprise', labelMr: 'Midnight Enterprise'},
-  {id: 'royal-black-gold', labelMr: 'Royal Black & Gold'},
-  {id: 'professional-light', labelMr: 'Professional Light'},
-  {id: 'emerald-business', labelMr: 'Emerald Business'}
+const MARATHI_MONTHS = [
+  'जानेवारी', 'फेब्रुवारी', 'मार्च', 'एप्रिल', 'मे', 'जून',
+  'जुलै', 'ऑगस्ट', 'सप्टेंबर', 'ऑक्टोबर', 'नोव्हेंबर', 'डिसेंबर'
 ];
+
+function formatMarathiMonthLabel(ym: string): string {
+  const parts = ym.split('-');
+  const y = parts[0] ?? '2026';
+  const mIdx = Math.max(0, Math.min(11, (parseInt(parts[1] ?? '1', 10) || 1) - 1));
+  return `${MARATHI_MONTHS[mIdx]} ${y}`;
+}
 
 function RingSvg({pct, color}: {readonly pct: number; readonly color: string}) {
   const circ = 113.1;
@@ -202,15 +204,18 @@ export function DashboardShell({
 
   const summary = useMemo(() => ledger.dashboardSummary(today, selectedMonth), [ledger, today, selectedMonth]);
   const split = useMemo(() => ledger.dashboardSplitBreakdown(selectedMonth), [ledger, selectedMonth]);
-  const dayStats = useMemo(() => ledger.dayLedger(today), [ledger, today]);
-  const annualStats = useMemo(() => ledger.annualSummary(selectedMonth.slice(0, 4)), [ledger, selectedMonth]);
   const health = useMemo(() => computeBusinessHealthScore(ledger, today, selectedMonth), [ledger, today, selectedMonth]);
-  const effectiveBizName = ledger.businessProfile().name || businessName;
+  const riskReport = useMemo(() => portfolioAgeingAndRisk(ledger, today), [ledger, today]);
+  const allUdhaaris = useMemo(() => ledger.listAllUdhaaris(), [ledger]);
+  const openUdhaaris = useMemo(() => allUdhaaris.filter(u => u.outstanding > 0n), [allUdhaaris]);
+  const recycledCount = useMemo(() => ledger.listRecycledItems().length, [ledger]);
 
+  const bizProfile = ledger.businessProfile();
+  const effectiveBizName = bizProfile.name || businessName;
   const availableCapital = summary.cashNet + summary.bankNet;
-  const totalBusinessCapital = availableCapital + summary.totalLoanPrincipal + summary.totalUdhaariOutstanding;
-  const annualNetProfit = annualStats.totals.interestCollected + annualStats.totals.otherIncome - annualStats.totals.expense;
-  const upcomingTotal = useMemo(
+  const riskTotalCount = riskReport.highRiskCount + riskReport.watchCount;
+
+  const todayAlertsTotal = useMemo(
     () => summary.alerts.reduce((acc, a) => acc + a.expectedAmount, 0n),
     [summary.alerts]
   );
@@ -239,11 +244,28 @@ export function DashboardShell({
     withPastDue: 'मागील थकबाकी खाती'
   };
 
+  function cycleEnterpriseTheme() {
+    const order: EnterpriseThemeId[] = [
+      'midnight-enterprise',
+      'royal-black-gold',
+      'professional-light',
+      'emerald-business'
+    ];
+    const idx = order.indexOf(prefs.enterpriseTheme);
+    const next = order[(idx + 1) % order.length] ?? 'midnight-enterprise';
+    onUpdatePrefs({
+      ...prefs,
+      enterpriseTheme: next,
+      theme: next === 'professional-light' ? 'light' : 'dark'
+    });
+    onNotify(`🎨 थीम बदलली: ${next}`);
+  }
+
   function triggerMarathiVoiceCommand() {
     const win = window as unknown as Record<string, unknown>;
     const SpeechRec = win['SpeechRecognition'] || win['webkitSpeechRecognition'];
     if (!SpeechRec) {
-      onNotifyError('या डिव्हाइसवर मराठी व्हॉइस शोध समर्थित नाही.');
+      dispatch({type: 'root', id: 'smart'});
       return;
     }
     const rec = new (SpeechRec as new () => {
@@ -267,575 +289,717 @@ export function DashboardShell({
     rec.start();
   }
 
-  function renderHomeWidget(w: DashboardWidgetId) {
-    if (prefs.hiddenWidgets.includes(w)) return null;
+  const totalNotifCount = summary.overdueCount + summary.todayCount;
+  const nonZeroInterestCount = Math.max(0, summary.activeLoans - split.groups.zeroInterest.length);
+  const totalPendingAll = split.currentPending + split.pastPending;
 
-    if (w === 'quickActions') {
-      return (
-        <div key={w} className="eos-quick-grid no-print" aria-label="त्वरित कृती">
-          <button type="button" className="eos-quick-btn" onClick={() => dispatch({type: 'root', id: 'new'})}>
-            <span className="eos-qicon">➕</span>
-            <span>नवीन ग्राहक / कर्ज</span>
-          </button>
-          <button type="button" className="eos-quick-btn" onClick={() => dispatch({type: 'root', id: 'collection'})}>
-            <span className="eos-qicon">💰</span>
-            <span>व्याज वसुली</span>
-          </button>
-          {isFeatureActive(prefs, 'udhaari') && (
-            <button type="button" className="eos-quick-btn" onClick={() => dispatch({type: 'root', id: 'udhaari'})}>
-              <span className="eos-qicon">🤝</span>
-              <span>उधारी वही</span>
-            </button>
-          )}
-          <button type="button" className="eos-quick-btn" onClick={() => dispatch({type: 'root', id: 'day'})}>
-            <span className="eos-qicon">📅</span>
-            <span>दिवस हिशोब</span>
-          </button>
-          <button type="button" className="eos-quick-btn" onClick={() => dispatch({type: 'root', id: 'reports'})}>
-            <span className="eos-qicon">📑</span>
-            <span>A4 / Excel अहवाल</span>
-          </button>
-          <button type="button" className="eos-quick-btn" onClick={() => dispatch({type: 'root', id: 'cloud'})}>
-            <span className="eos-qicon">☁️</span>
-            <span>Drive / Sync</span>
-          </button>
-        </div>
-      );
-    }
-
-    if (w === 'kpis') {
-      return (
-        <div key={w} className="metrics">
-          <article className="metric" onClick={() => dispatch({type: 'root', id: 'capital'})} style={{cursor: 'pointer'}}>
-            <small>एकूण व्यवसाय भांडवल</small>
-            <strong>{mask(formatPaise(totalBusinessCapital))}</strong>
-            <span className="muted">उपलब्ध रोकड/बँक: {mask(formatPaise(availableCapital))}</span>
-          </article>
-          <article className="metric" onClick={() => dispatch({type: 'root', id: 'customers'})} style={{cursor: 'pointer'}}>
-            <small>एकूण गुंतवलेले मुद्दल</small>
-            <strong>{mask(formatPaise(summary.totalLoanPrincipal))}</strong>
-            <span className="muted">सक्रिय कर्जे: {summary.activeLoans} · ग्राहक: {summary.customersCount}</span>
-          </article>
-          <article className="metric" onClick={() => dispatch({type: 'root', id: 'interest'})} style={{cursor: 'pointer'}}>
-            <small>{selectedMonth} अपेक्षित / जमा व्याज</small>
-            <strong>{mask(formatPaise(split.collectedInterest))}</strong>
-            <span className="muted">अपेक्षित: {mask(formatPaise(split.expectedInterest))} ({split.collectionPct}%)</span>
-          </article>
-          <article className="metric" onClick={() => dispatch({type: 'root', id: 'collection'})} style={{cursor: 'pointer'}}>
-            <small>एकूण व्याज बाकी व थकबाकी</small>
-            <strong>{mask(formatPaise(summary.totalInterestDue))}</strong>
-            <span className="muted">मागील थकबाकी: {mask(formatPaise(split.pastPending))}</span>
-          </article>
-          <article className="metric" onClick={() => dispatch({type: 'root', id: 'day'})} style={{cursor: 'pointer'}}>
-            <small>आजची वसुली व व्यवहार ({today})</small>
-            <strong>{mask(formatPaise(dayStats.incoming))}</strong>
-            <span className="muted">{dayStats.rows.length} व्यवहार · जावक: {mask(formatPaise(dayStats.outgoing))}</span>
-          </article>
-          <article className="metric" onClick={() => dispatch({type: 'root', id: 'analytics'})} style={{cursor: 'pointer'}}>
-            <small>{selectedMonth.slice(0, 4)} निव्वळ नफा (Net Profit)</small>
-            <strong>{mask(formatPaise(annualNetProfit))}</strong>
-            <span className="muted">उधारी बाकी: {mask(formatPaise(summary.totalUdhaariOutstanding))}</span>
-          </article>
-        </div>
-      );
-    }
-
-    if (w === 'dualRings') {
-      return (
-        <div key={w} className="card stack">
-          <div className="topbar" style={{marginBottom: 4}}>
-            <strong>📊 Dual-Ring वसुली व बाकी विभागणी ({selectedMonth})</strong>
-            <span className="muted">क्लिक करून खात्यांची यादी पहा (Drilldown)</span>
-          </div>
-          <div className="split-grid">
-            <button type="button" className="split-tile" onClick={() => setDrill('fullPaid')}>
-              <div className="split-info">
-                <small className="muted">जमा / अपेक्षित व्याज</small>
-                <strong>{mask(formatPaise(split.collectedInterest))}</strong>
-                <span className="muted">अपेक्षित: {mask(formatPaise(split.expectedInterest))} · पूर्ण: {split.groups.fullPaid.length}</span>
-              </div>
-              <RingSvg pct={split.collectionPct} color="#22c55e" />
-            </button>
-
-            <button type="button" className="split-tile" onClick={() => setDrill('withPastDue')}>
-              <div className="split-info">
-                <small className="muted">मागील थकबाकी / एकूण बाकी</small>
-                <strong>{mask(formatPaise(split.pastPending))}</strong>
-                <span className="muted">चालू: {mask(formatPaise(split.currentPending))} · थकीत: {split.groups.withPastDue.length}</span>
-              </div>
-              <RingSvg pct={split.pastSharePct} color="#f59e0b" />
-            </button>
-          </div>
-
-          <div className="actions">
-            <button type="button" onClick={() => setDrill('fullPaid')}>पूर्ण ({split.groups.fullPaid.length})</button>
-            <button type="button" onClick={() => setDrill('partial')}>अर्धवट ({split.groups.partial.length})</button>
-            <button type="button" onClick={() => setDrill('unpaid')}>बाकी ({split.groups.unpaid.length})</button>
-            <button type="button" onClick={() => setDrill('zeroInterest')}>₹0 व्याज ({split.groups.zeroInterest.length})</button>
-            <button type="button" onClick={() => setDrill('withPastDue')}>मागील बाकी ({split.groups.withPastDue.length})</button>
-          </div>
-
-          {drill && (
-            <div className="stack" style={{borderTop: '1px solid var(--border)', paddingTop: 10}}>
-              <div className="topbar" style={{marginBottom: 0}}>
-                <strong>{DRILL_TITLES[drill]} ({split.groups[drill].length})</strong>
-                <button type="button" onClick={() => setDrill(null)}>बंद ✕</button>
-              </div>
-              {split.groups[drill].length === 0 ? (
-                <p className="muted">या गटात कोणतेही खाते नाही.</p>
-              ) : (
-                split.groups[drill].map(l => (
-                  <div key={l.id} className="row-item row-main">
-                    <span><b>{l.customerName}</b> · {l.label} (बाकी: {mask(formatPaise(l.totalInterestDue))})</span>
-                    <button type="button" onClick={() => dispatch({type: 'customer', id: l.customerId})}>360 →</button>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    if (w === 'annualChart') {
-      const maxVal = annualStats.rows.reduce(
-        (mx, r) => (r.interestCollected > mx ? r.interestCollected : mx),
-        1n
-      );
-      return (
-        <div key={w} className="card stack">
-          <div className="topbar" style={{marginBottom: 0}}>
-            <div>
-              <strong>📈 {selectedMonth.slice(0, 4)} मासिक व्याज संकलन आलेख (Interactive)</strong>
-              <div className="sub">कोणत्याही महिन्याच्या स्तंभावर क्लिक करून तो महिना निवडा</div>
-            </div>
-            <span className="pill">वार्षिक जमा: {mask(formatPaise(annualStats.totals.interestCollected))}</span>
-          </div>
-          <div className="eos-bar-chart" role="group" aria-label="Annual Interest Chart">
-            {annualStats.rows.map(r => {
-              const pct = maxVal > 0n ? Math.max(8, Number((r.interestCollected * 100n) / maxVal)) : 8;
-              const isSelected = r.month === selectedMonth;
-              return (
-                <button
-                  key={r.month}
-                  type="button"
-                  className={`eos-bar-col ${isSelected ? 'selected' : ''}`}
-                  onClick={() => setSelectedMonth(r.month)}
-                  title={`${r.month}: ${mask(formatPaise(r.interestCollected))}`}
-                >
-                  <div className="eos-bar-track">
-                    <div className="eos-bar-fill" style={{height: `${pct}%`}} />
-                  </div>
-                  <span>{r.month.slice(5)}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      );
-    }
-
-    if (w === 'healthScore') {
-      if (!isFeatureActive(prefs, 'analyticsAndHealth')) return null;
-      return (
-        <div key={w} className="card">
-          <div className="topbar" style={{marginBottom: 6}}>
-            <strong>🩺 Business Health Score: {health.score} / 100 ({health.gradeMr})</strong>
-            <button type="button" onClick={() => dispatch({type: 'root', id: 'analytics'})}>सविस्तर विश्लेषण →</button>
-          </div>
-          <div className="actions">
-            {health.pillars.map(p => (
-              <span key={p.id} className="pill">{p.labelMr}: {p.score}/{p.max}</span>
-            ))}
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div key={w} className="card">
-        <div className="topbar" style={{marginBottom: 6}}>
-          <h2>🔔 आगामी वसुली व वायदे अलर्ट्स (Overdue: {summary.overdueCount} · आज: {summary.todayCount} · उद्या: {summary.tomorrowCount})</h2>
-          <span className="pill">अपेक्षित: {mask(formatPaise(upcomingTotal))}</span>
-        </div>
-        {summary.alerts.length === 0 ? (
-          <p className="muted">सध्या कोणताही तातडीचा वायदा प्रलंबित नाही.</p>
-        ) : (
-          summary.alerts.slice(0, 6).map(a => (
-            <div key={a.id} className="row-item row-main">
-              <span><b>{a.customerName}</b> · {a.dueDate} ({mask(formatPaise(a.expectedAmount))})</span>
-              <button type="button" onClick={() => dispatch({type: 'customer', id: a.customerId})}>उघडा →</button>
-            </div>
-          ))
-        )}
-      </div>
-    );
-  }
+  const gradeLetter =
+    health.score >= 85 ? 'A' : health.score >= 65 ? 'B' : health.score >= 45 ? 'C' : 'D';
 
   return (
-    <div className="eos-app-frame">
-      {/* Persistent Desktop Enterprise Sidebar */}
-      <aside className="eos-desktop-sidebar no-print" aria-label="Enterprise Modules Sidebar">
-        <div className="eos-sidebar-brand">
-          <div className="eos-brand-icon">VX</div>
-          <div>
-            <strong>VYAJ INFINITY X</strong>
-            <div className="sub">Enterprise Business OS</div>
-          </div>
-        </div>
-        <div className="eos-sidebar-list">
-          {ENTERPRISE_MODULES.map(mod => (
-            <button
-              key={mod.id}
-              type="button"
-              className={`eos-sidebar-item ${activeRoot === mod.root ? 'active' : ''}`}
-              onClick={() => dispatch({type: 'root', id: mod.root})}
-            >
-              <span>{mod.icon}</span>
-              <span>{mod.titleMr}</span>
-            </button>
-          ))}
-        </div>
-      </aside>
-
-      <div className="shell">
-        <header className="topbar no-print">
-          <div className="actions">
-            {activeRoot !== 'home' && (
-              <button type="button" onClick={() => dispatch({type: 'root', id: 'home'})} title="मुख्य डॅशबोर्डवर परत जा">
-                ← Home
-              </button>
-            )}
-            <div>
-              <strong>{effectiveBizName}</strong>
-              <div className="sub">
-                VYAJ INFINITY X · v2.2.1 · {MODE_PRESETS[prefs.mode].labelMr} · Rev #{revision}
-                {emergencyReadOnly && ' · READ-ONLY'}
-              </div>
-            </div>
-          </div>
-          <div className="top-actions">
-            <input type="month" value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)} aria-label="महिना" />
-            <select
-              aria-label="Theme"
-              value={prefs.enterpriseTheme}
-              onChange={e => {
-                const nextTheme = e.target.value as EnterpriseThemeId;
-                onUpdatePrefs({
-                  ...prefs,
-                  enterpriseTheme: nextTheme,
-                  theme: nextTheme === 'professional-light' ? 'light' : 'dark'
-                });
-              }}
-            >
-              {THEME_OPTIONS.map(t => (
-                <option key={t.id} value={t.id}>🎨 {t.labelMr}</option>
-              ))}
-            </select>
-            <button type="button" onClick={triggerMarathiVoiceCommand} title="मराठी व्हॉइस शोध">🎙️</button>
-            <button type="button" onClick={() => dispatch({type: 'privacy'})} aria-pressed={nav.privacyMode} title="गोपनीय मोड">
-              {nav.privacyMode ? '👁️' : '🙈'}
-            </button>
-            <button type="button" onClick={() => dispatch({type: 'overlay', id: 'menu'})}>☰ मेनू</button>
-            <button type="button" onClick={onLockNow} title="व्हॉल्ट लॉक करा">🔒</button>
-          </div>
-        </header>
-
-        {isOffline && (
-          <div className="toast warn-strip no-print" role="status">
-            📡 ऑफलाईन मोड सक्रिय — सर्व व्यवहार स्थानिक AES-256 व्हॉल्टमध्ये सुरक्षित जतन होत आहेत.
-          </div>
-        )}
-        {toast && <div className="toast ok no-print" role="status">{toast}</div>}
-        {errorToast && <div className="toast err no-print" role="alert">{errorToast}</div>}
-
-        <main className="content">
-          <ViewErrorBoundary
-            resetKey={nav.screen.kind === 'customer' ? `c:${nav.screen.id}` : `r:${nav.screen.id}`}
-            onHome={() => dispatch({type: 'root', id: 'home'})}
+    <div className="vcmd-shell">
+      {/* Top App Bar matching screenshot 1000451430.jpg */}
+      <header className="vcmd-topbar no-print">
+        <div className="vcmd-topbar-left">
+          <button
+            type="button"
+            className="vcmd-hamburger"
+            onClick={() => dispatch({type: 'overlay', id: 'menu'})}
+            aria-label="मुख्य मेनू"
           >
-            <Suspense fallback={<div className="card muted">स्क्रीन लोड होत आहे...</div>}>
-              {nav.screen.kind === 'customer' ? (
-                <Customer360View
-                  key={nav.screen.id}
-                  ledger={ledger}
-                  customerId={nav.screen.id}
-                  tab={nav.screen.tab}
-                  month={selectedMonth}
-                  mask={mask}
-                  onSelectTab={tab => dispatch({type: 'tab', tab})}
-                  onBack={() => dispatch({type: 'root', id: 'customers'})}
-                  onCommit={onCommit}
-                  onVerifyCriticalPin={onVerifyCriticalPin}
-                  onNotifyError={onNotifyError}
-                />
-              ) : activeRoot === 'home' ? (
-                <section className="stack">
-                  <div className="card mode-bar no-print">
-                    <div className="row-main">
-                      <div className="actions">
-                        {(['simple', 'pro', 'enterprise360'] as OperatingMode[]).map(m => (
-                          <button
-                            key={m}
-                            type="button"
-                            aria-pressed={prefs.mode === m}
-                            onClick={() => onUpdatePrefs({...prefs, mode: m, overrides: {}})}
-                          >
-                            {MODE_PRESETS[m].labelMr}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="actions">
-                        <span className="pill">🛡️ AES-256 सुरक्षित · {segments} Seg</span>
-                        <button type="button" onClick={() => dispatch({type: 'root', id: 'hub'})}>सर्व १६ मॉड्यूल्स →</button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {showWeeklyStrip && (
-                    <div className="toast warn-strip no-print">
-                      <div className="row-main">
-                        <span>📦 साप्ताहिक एन्क्रिप्टेड बॅकअप (VYAJBKP1) ७+ दिवसांपासून प्रलंबित आहे.</span>
-                        <div className="actions">
-                          <button type="button" className="primary" onClick={() => dispatch({type: 'root', id: 'cloud'})}>आता बॅकअप घ्या</button>
-                          <button
-                            type="button"
-                            onClick={() => onUpdatePrefs({...prefs, weeklyReminderSnoozeUntil: Date.now() + 24 * 3600_000})}
-                          >
-                            उद्या आठवण करा
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {prefs.widgetOrder.map(renderHomeWidget)}
-                </section>
-              ) : activeRoot === 'hub' ? (
-                <EnterpriseHubView onNavigate={id => dispatch({type: 'root', id})} />
-              ) : activeRoot === 'capital' ? (
-                <CapitalManagementView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                  onNavigate={id => dispatch({type: 'root', id})}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                />
-              ) : activeRoot === 'interest' ? (
-                <InterestManagementView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                  onNavigate={id => dispatch({type: 'root', id})}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                />
-              ) : activeRoot === 'transactions' ? (
-                <TransactionCenterView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                  onNavigate={id => dispatch({type: 'root', id})}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                />
-              ) : activeRoot === 'notes' ? (
-                <SmartNotesCenterView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                  onNavigate={id => dispatch({type: 'root', id})}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                />
-              ) : activeRoot === 'analytics' ? (
-                <BusinessAnalyticsView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                  onNavigate={id => dispatch({type: 'root', id})}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                />
-              ) : activeRoot === 'security' ? (
-                <SecurityPrivacyCenterView
-                  prefs={prefs}
-                  privacyMode={nav.privacyMode}
-                  emergencyReadOnly={emergencyReadOnly}
-                  onTogglePrivacy={() => dispatch({type: 'privacy'})}
-                  onUpdatePrefs={onUpdatePrefs}
-                  onChangePin={onChangePin}
-                  onToggleEmergencyReadOnly={onToggleEmergencyReadOnly}
-                  onLockNow={onLockNow}
-                  onNavigate={id => dispatch({type: 'root', id})}
-                />
-              ) : activeRoot === 'customers' || activeRoot === 'new' ? (
-                <CustomersView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                  initialShowCreate={activeRoot === 'new'}
-                />
-              ) : activeRoot === 'udhaari' ? (
-                <UdhaariView ledger={ledger} mask={mask} onCommit={onCommit} onNotifyError={onNotifyError} />
-              ) : activeRoot === 'collection' || activeRoot === 'day' ? (
-                <CollectionDayView
-                  mode={activeRoot}
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                  onNotifyError={onNotifyError}
-                />
-              ) : activeRoot === 'cashbook' ? (
-                <CashbookView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                  onNotifyError={onNotifyError}
-                />
-              ) : activeRoot === 'months' ? (
-                <MonthsView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onCommit={onCommit}
-                />
-              ) : activeRoot === 'reports' ? (
-                <ReportsView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                />
-              ) : activeRoot === 'smart' ? (
-                <SmartRemindersView
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                />
-              ) : activeRoot === 'guardian' ? (
-                <GuardianView
-                  repo={repo}
-                  ledger={ledger}
-                  month={selectedMonth}
-                  mask={mask}
-                  emergencyReadOnly={emergencyReadOnly}
-                  availableStreams={availableStreams}
-                  onOpenCustomer={id => dispatch({type: 'customer', id})}
-                  onToggleEmergencyReadOnly={onToggleEmergencyReadOnly}
-                  onSwitchRestoredStream={onSwitchRestoredStream}
-                />
-              ) : activeRoot === 'cloud' ? (
-                <CloudSyncView
-                  repo={repo}
-                  pendingDueCount={summary.overdueCount + summary.todayCount}
-                  onNotify={onNotify}
-                  onNotifyError={onNotifyError}
-                  onSwitchRestoredStream={onSwitchRestoredStream}
-                />
-              ) : activeRoot === 'more' ? (
-                <MoreVaultView
-                  ledger={ledger}
-                  layout={nav.layout}
-                  prefs={prefs}
-                  revision={revision}
-                  segments={segments}
-                  anchorShort={anchorShort}
-                  onChangeLayout={layout => dispatch({type: 'layout', layout})}
-                  onUpdatePrefs={onUpdatePrefs}
-                  onOpenGuardian={() => dispatch({type: 'root', id: 'guardian'})}
-                  onOpenSmart={() => dispatch({type: 'root', id: 'smart'})}
-                  onOpenCloud={() => dispatch({type: 'root', id: 'cloud'})}
-                  onCommit={onCommit}
-                  onExportBackup={onExportBackup}
-                  onChangePin={onChangePin}
-                  onCreateDemoSandbox={onCreateDemoSandbox}
-                />
-              ) : (
-                <section className="card">
-                  <h2>अचूक BigInt व्याज व EMI कॅल्क्युलेटर</h2>
-                  <div className="grid-form">
-                    <label>मुद्दल (₹)<input value={principalText} onChange={e => setPrincipalText(e.target.value)} /></label>
-                    <label>व्याज दर (% मासिक)<input value={rateText} onChange={e => setRateText(e.target.value)} /></label>
-                    <label>कालावधी (महिने)<input value={monthsText} onChange={e => setMonthsText(e.target.value)} /></label>
-                    <label>
-                      पद्धत
-                      <select value={method} onChange={e => setMethod(e.target.value as 'flat' | 'reducing')}>
-                        <option value="reducing">Reducing</option>
-                        <option value="flat">Flat</option>
-                      </select>
-                    </label>
-                  </div>
-                  {calc.ok ? (
-                    <div className="metrics" style={{marginTop: 14}}>
-                      <article className="metric"><small>१ महिन्याचे सरळ व्याज</small><strong>{mask(formatPaise(calc.monthlySimple))}</strong></article>
-                      <article className="metric"><small>मासिक EMI</small><strong>{mask(formatPaise(calc.emiResult.nominal))}</strong></article>
-                      <article className="metric"><small>एकूण व्याज</small><strong>{mask(formatPaise(calc.emiResult.totalInterest))}</strong></article>
-                      <article className="metric"><small>एकूण परतफेड</small><strong>{mask(formatPaise(calc.emiResult.totalPayable))}</strong></article>
-                    </div>
-                  ) : (
-                    <p className="error">योग्य आकडे टाका.</p>
-                  )}
-                </section>
-              )}
-            </Suspense>
-          </ViewErrorBoundary>
-        </main>
-
-        {nav.overlay === 'menu' && (
-          <div className="modal-backdrop no-print" role="dialog" aria-modal="true">
-            <div className="card modal-card">
-              <div className="topbar">
-                <h2>९-ग्रुप मुख्य मेनू (१६ मॉड्यूल्स)</h2>
-                <button type="button" onClick={() => dispatch({type: 'close'})}>बंद करा ✕</button>
-              </div>
-              <div className="menu-list">
-                {NINE_MENU_GROUPS.map(g => (
-                  <details key={g.id} open={g.id === 'g1' || g.id === 'g3' || g.id === 'g8' || g.id === 'g9'}>
-                    <summary>{g.label}</summary>
-                    <div className="actions">
-                      {g.items.map(it => (
-                        <button key={it.label} type="button" onClick={() => dispatch({type: 'root', id: it.root})}>
-                          {it.label}
-                        </button>
-                      ))}
-                    </div>
-                  </details>
-                ))}
-              </div>
+            ☰
+          </button>
+          <div>
+            <div className="vcmd-brand-title">{effectiveBizName}</div>
+            <div className="vcmd-sync-row">
+              <span className={`vcmd-online-badge ${isOffline ? 'offline' : 'online'}`}>
+                ● {isOffline ? 'Offline' : 'Online'}
+              </span>
+              <span className="vcmd-synced-badge">Synced · Rev #{revision}</span>
             </div>
           </div>
-        )}
+        </div>
 
-        <nav className="bottom-bar no-print" aria-label="Primary Navigation">
-          {BOTTOM_BARS[nav.layout].map(id => {
-            const isCurrent =
-              activeRoot === id ||
-              (nav.layout === 'advanced' &&
-                ((id === 'home' && primarySection === 'home') ||
-                  (id === 'customers' && primarySection === 'customers') ||
-                  (id === 'transactions' && primarySection === 'transactions') ||
-                  (id === 'reports' && primarySection === 'reports') ||
-                  (id === 'hub' && primarySection === 'more')));
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-current={isCurrent ? 'page' : undefined}
-                onClick={() => dispatch({type: 'root', id})}
-              >
-                {ROOT_LABELS[id]}
+        <div className="vcmd-topbar-right">
+          {activeRoot !== 'home' && (
+            <button type="button" className="vcmd-icon-circle" onClick={() => dispatch({type: 'root', id: 'home'})} title="Home">
+              🏠
+            </button>
+          )}
+          <button
+            type="button"
+            className="vcmd-icon-circle"
+            onClick={() => dispatch({type: 'privacy'})}
+            aria-pressed={nav.privacyMode}
+            title="गोपनीय मोड (रक्कम लपवा)"
+          >
+            {nav.privacyMode ? '🙈' : '👁️'}
+          </button>
+          <button type="button" className="vcmd-icon-circle" onClick={cycleEnterpriseTheme} title="थीम बदला">
+            ☀️
+          </button>
+          <button
+            type="button"
+            className="vcmd-icon-circle vcmd-bell-btn"
+            onClick={() => dispatch({type: 'root', id: 'smart'})}
+            title="सूचना आणि वायदे"
+          >
+            🔔
+            {totalNotifCount > 0 && <span className="vcmd-bell-count">{totalNotifCount}</span>}
+          </button>
+          <button type="button" className="vcmd-icon-circle" onClick={onLockNow} title="व्हॉल्ट लॉक करा">
+            🔒
+          </button>
+        </div>
+      </header>
+
+      {toast && <div className="toast ok no-print" role="status">{toast}</div>}
+      {errorToast && <div className="toast err no-print" role="alert">{errorToast}</div>}
+
+      <main className="vcmd-content">
+        <ViewErrorBoundary
+          resetKey={nav.screen.kind === 'customer' ? `c:${nav.screen.id}` : `r:${nav.screen.id}`}
+          onHome={() => dispatch({type: 'root', id: 'home'})}
+        >
+          <Suspense fallback={<div className="card muted">स्क्रीन लोड होत आहे...</div>}>
+            {nav.screen.kind === 'customer' ? (
+              <Customer360View
+                key={nav.screen.id}
+                ledger={ledger}
+                customerId={nav.screen.id}
+                tab={nav.screen.tab}
+                month={selectedMonth}
+                mask={mask}
+                onSelectTab={tab => dispatch({type: 'tab', tab})}
+                onBack={() => dispatch({type: 'root', id: 'customers'})}
+                onCommit={onCommit}
+                onVerifyCriticalPin={onVerifyCriticalPin}
+                onNotifyError={onNotifyError}
+              />
+            ) : activeRoot === 'home' ? (
+              <section className="vcmd-home-stack">
+                {/* 1. Mode Switcher Strip: Simple | Pro | Enterprise 360 */}
+                <div className="vcmd-mode-strip no-print">
+                  <div className="vcmd-mode-pills">
+                    {(['simple', 'pro', 'enterprise360'] as OperatingMode[]).map(m => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`vcmd-mode-pill ${prefs.mode === m ? 'active' : ''}`}
+                        onClick={() => onUpdatePrefs({...prefs, mode: m, overrides: {}})}
+                      >
+                        {MODE_PRESETS[m].labelMr}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="vcmd-icon-circle"
+                    onClick={() => dispatch({type: 'root', id: 'hub'})}
+                    title="सर्व १६ मॉड्यूल्स"
+                  >
+                    ⊞
+                  </button>
+                </div>
+
+                {/* 2. Udhaari & Today's Promise Alert Strips */}
+                {openUdhaaris.length > 0 && (
+                  <button
+                    type="button"
+                    className="vcmd-alert-strip strip-purple no-print"
+                    onClick={() => dispatch({type: 'root', id: 'udhaari'})}
+                  >
+                    <div className="vcmd-alert-title">
+                      ⚠️ उधारी वायदा अलर्ट ({openUdhaaris.length} जण)
+                    </div>
+                    <div className="vcmd-alert-sub">
+                      येणे बाकी: {mask(formatPaise(summary.totalUdhaariOutstanding))} · {openUdhaaris[0]?.customerName}
+                    </div>
+                  </button>
+                )}
+
+                {summary.alerts.length > 0 && (
+                  <button
+                    type="button"
+                    className="vcmd-alert-strip strip-slate no-print"
+                    onClick={() => dispatch({type: 'root', id: 'smart'})}
+                  >
+                    <div className="vcmd-alert-title">
+                      🔔 आजचे व थकीत {summary.alerts.length} वायदे · {mask(formatPaise(todayAlertsTotal))}
+                    </div>
+                  </button>
+                )}
+
+                {showWeeklyStrip && (
+                  <div className="toast warn-strip no-print" style={{marginBottom: 0}}>
+                    <div className="row-main">
+                      <span>📦 साप्ताहिक एन्क्रिप्टेड बॅकअप ७+ दिवसांपासून प्रलंबित आहे.</span>
+                      <div className="actions">
+                        <button type="button" className="primary" onClick={() => dispatch({type: 'root', id: 'cloud'})}>
+                          आता बॅकअप घ्या
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdatePrefs({...prefs, weeklyReminderSnoozeUntil: Date.now() + 24 * 3600_000})}
+                        >
+                          उद्या
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Month Hero Card (डिसेंबर 2026 ▾ + 5-button colorful row + Collection Progress Bar) */}
+                <div className="vcmd-month-hero">
+                  <div className="vcmd-month-caption">चालू खातेवही महिना</div>
+                  <div className="vcmd-month-picker-wrap">
+                    <span className="vcmd-month-display">{formatMarathiMonthLabel(selectedMonth)} ▾</span>
+                    <input
+                      type="month"
+                      className="vcmd-month-hidden-input"
+                      value={selectedMonth}
+                      onChange={e => setSelectedMonth(e.target.value)}
+                      aria-label="महिना निवडा"
+                    />
+                  </div>
+
+                  {/* 5-Button Colorful Action Bar: PDF | Excel | नोंदी | तोडगा | रिकामे */}
+                  <div className="vcmd-5btn-grid no-print">
+                    <button type="button" className="vcmd-cbtn cbtn-pdf" onClick={() => dispatch({type: 'root', id: 'reports'})}>
+                      <span>📄</span>
+                      <span>PDF</span>
+                    </button>
+                    <button type="button" className="vcmd-cbtn cbtn-excel" onClick={() => dispatch({type: 'root', id: 'reports'})}>
+                      <span>📊</span>
+                      <span>Excel</span>
+                    </button>
+                    <button type="button" className="vcmd-cbtn cbtn-nondi" onClick={() => dispatch({type: 'root', id: 'months'})}>
+                      <span>📝</span>
+                      <span>नोंदी</span>
+                    </button>
+                    <button type="button" className="vcmd-cbtn cbtn-todga" onClick={() => dispatch({type: 'root', id: 'customers'})}>
+                      <span>🤝</span>
+                      <span>तोडगा</span>
+                    </button>
+                    <button type="button" className="vcmd-cbtn cbtn-rikame" onClick={() => dispatch({type: 'root', id: 'capital'})}>
+                      <span>🏦</span>
+                      <span>रिकामे ({mask(formatPaise(availableCapital))})</span>
+                    </button>
+                  </div>
+
+                  {/* Monthly Collection Progress Bar */}
+                  <div className="vcmd-progress-section">
+                    <div className="vcmd-progress-labels">
+                      <span>महिन्याची वसुली प्रगती</span>
+                      <span className="vcmd-progress-val">
+                        {split.collectionPct}% ({mask(formatPaise(split.collectedInterest))} / {mask(formatPaise(split.expectedInterest))})
+                      </span>
+                    </div>
+                    <div className="vcmd-progress-track">
+                      <div
+                        className="vcmd-progress-fill"
+                        style={{width: `${Math.max(2, Math.min(100, split.collectionPct))}%`}}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Business Health Score Card */}
+                {isFeatureActive(prefs, 'analyticsAndHealth') && (
+                  <button
+                    type="button"
+                    className="vcmd-health-card"
+                    onClick={() => dispatch({type: 'root', id: 'analytics'})}
+                  >
+                    <div className="vcmd-health-left">
+                      <div className="vcmd-health-title">
+                        🩺 Business Health Score: {health.score}/100 ({gradeLetter})
+                      </div>
+                      <div className="vcmd-health-grade">{health.gradeMr}</div>
+                      <div className="muted" style={{fontSize: '0.75rem'}}>
+                        वसुली: {split.collectionPct}% · थकीत वायदे: {summary.overdueCount} · टॅप करून विश्लेषण पहा
+                      </div>
+                    </div>
+                    <RingSvg pct={health.score} color={health.score >= 65 ? '#22c55e' : '#ef4444'} />
+                  </button>
+                )}
+
+                {/* 5. Backup Status Strip */}
+                <div className="vcmd-backup-strip no-print">
+                  <div className="vcmd-backup-info">
+                    <span className="vcmd-dot-green">●</span>
+                    <span>बॅकअप (नोंदी): Rev #{revision} · {segments} Seg</span>
+                  </div>
+                  <div className="actions">
+                    <button type="button" className="vcmd-mini-pill" onClick={() => dispatch({type: 'root', id: 'cloud'})}>
+                      + बॅकअप
+                    </button>
+                    <button type="button" className="vcmd-mini-pill" onClick={() => dispatch({type: 'root', id: 'more'})}>
+                      🛡️ Vault
+                    </button>
+                  </div>
+                </div>
+
+                {/* 6. 2-Column Summary Cards: एकूण सक्रिय खाती | एकूण मुद्दल */}
+                <div className="vcmd-2col-kpis">
+                  <button type="button" className="vcmd-kpi-box" onClick={() => dispatch({type: 'root', id: 'customers'})}>
+                    <div className="vcmd-kpi-top">
+                      <span>एकूण सक्रिय खाती</span>
+                      <span className="vcmd-link-hint">पहा &gt;</span>
+                    </div>
+                    <div className="vcmd-kpi-big">{summary.activeLoans}</div>
+                  </button>
+
+                  <button type="button" className="vcmd-kpi-box" onClick={() => dispatch({type: 'root', id: 'capital'})}>
+                    <div className="vcmd-kpi-top">
+                      <span>एकूण मुद्दल</span>
+                      <span className="vcmd-link-hint">पहा &gt;</span>
+                    </div>
+                    <div className="vcmd-kpi-big vcmd-gold-text">{mask(formatPaise(summary.totalLoanPrincipal))}</div>
+                  </button>
+                </div>
+
+                {/* 7. Dual-Ring Card 1: मासिक व्याज व जमा */}
+                <div className="vcmd-ring-section">
+                  <div className="vcmd-section-head">
+                    <strong>मासिक व्याज व जमा ({formatMarathiMonthLabel(selectedMonth)})</strong>
+                    <span className="muted">टॅप करून पहा</span>
+                  </div>
+                  <div className="split-grid">
+                    <button type="button" className="split-tile" onClick={() => setDrill('unpaid')}>
+                      <div className="split-info">
+                        <small className="muted">मासिक व्याज</small>
+                        <strong style={{color: '#38bdf8', fontSize: '1.1rem'}}>{mask(formatPaise(split.expectedInterest))}</strong>
+                        <span className="muted">{nonZeroInterestCount} खाती ₹0 वगळून</span>
+                      </div>
+                      <RingSvg pct={100} color="#38bdf8" />
+                    </button>
+
+                    <button type="button" className="split-tile" onClick={() => setDrill('fullPaid')}>
+                      <div className="split-info">
+                        <small className="muted">जमा व्याज</small>
+                        <strong style={{color: '#22c55e', fontSize: '1.1rem'}}>{mask(formatPaise(split.collectedInterest))}</strong>
+                        <span className="muted">{split.groups.fullPaid.length} खाती पूर्ण जमा</span>
+                      </div>
+                      <RingSvg pct={split.collectionPct} color="#22c55e" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 8. Dual-Ring Card 2: बाकी व्याज विभागणी */}
+                <div className="vcmd-ring-section">
+                  <div className="vcmd-section-head">
+                    <div className="actions">
+                      <strong>बाकी व्याज विभागणी</strong>
+                      <span className="vcmd-danger-badge">एकूण {mask(formatPaise(totalPendingAll))}</span>
+                    </div>
+                    <span className="muted">यादी पहा</span>
+                  </div>
+                  <div className="split-grid">
+                    <button type="button" className="split-tile" onClick={() => setDrill('unpaid')}>
+                      <div className="split-info">
+                        <small className="muted">चालू महिना बाकी</small>
+                        <strong style={{color: '#fb7185', fontSize: '1.1rem'}}>{mask(formatPaise(split.currentPending))}</strong>
+                        <span className="muted">{split.groups.unpaid.length + split.groups.partial.length} खाती बाकी</span>
+                      </div>
+                      <RingSvg pct={Math.max(0, 100 - split.pastSharePct)} color="#fb7185" />
+                    </button>
+
+                    <button type="button" className="split-tile" onClick={() => setDrill('withPastDue')}>
+                      <div className="split-info">
+                        <small className="muted">मागील महिने बाकी</small>
+                        <strong style={{color: '#fbbf24', fontSize: '1.1rem'}}>{mask(formatPaise(split.pastPending))}</strong>
+                        <span className="muted">{split.groups.withPastDue.length} खाती थकीत</span>
+                      </div>
+                      <RingSvg pct={split.pastSharePct} color="#f59e0b" />
+                    </button>
+                  </div>
+
+                  {drill && (
+                    <div className="stack" style={{borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 10}}>
+                      <div className="topbar" style={{marginBottom: 0}}>
+                        <strong>{DRILL_TITLES[drill]} ({split.groups[drill].length})</strong>
+                        <button type="button" onClick={() => setDrill(null)}>बंद ✕</button>
+                      </div>
+                      {split.groups[drill].length === 0 ? (
+                        <p className="muted">या गटात कोणतेही खाते नाही.</p>
+                      ) : (
+                        split.groups[drill].map(l => (
+                          <div key={l.id} className="row-item row-main">
+                            <span><b>{l.customerName}</b> · {l.label} (बाकी: {mask(formatPaise(l.totalInterestDue))})</span>
+                            <button type="button" onClick={() => dispatch({type: 'customer', id: l.customerId})}>360 →</button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 9. 8 Colorful Quick-Tool Buttons (4 rows x 2 cols matching screenshot 1000451430.jpg) */}
+                <div className="vcmd-8tool-grid no-print">
+                  <button type="button" className="vcmd-tool-pill tp-purple" onClick={() => dispatch({type: 'root', id: 'udhaari'})}>
+                    🤝 उधारी ({openUdhaaris.length})
+                  </button>
+                  <button type="button" className="vcmd-tool-pill tp-slate" onClick={() => dispatch({type: 'root', id: 'cashbook'})}>
+                    📒 कॅशबुक
+                  </button>
+                  <button type="button" className="vcmd-tool-pill tp-teal" onClick={() => dispatch({type: 'root', id: 'calculator'})}>
+                    🧮 EMI
+                  </button>
+                  <button type="button" className="vcmd-tool-pill tp-orange" onClick={() => dispatch({type: 'root', id: 'guardian'})}>
+                    🛡️ Guardian
+                  </button>
+                  <button type="button" className="vcmd-tool-pill tp-blue" onClick={() => dispatch({type: 'root', id: 'analytics'})}>
+                    📈 Analytics
+                  </button>
+                  <button type="button" className="vcmd-tool-pill tp-crimson" onClick={() => dispatch({type: 'root', id: 'smart'})}>
+                    🚨 Risk ({riskTotalCount})
+                  </button>
+                  <button type="button" className="vcmd-tool-pill tp-emerald" onClick={() => dispatch({type: 'root', id: 'guardian'})}>
+                    🔍 Audit
+                  </button>
+                  <button type="button" className="vcmd-tool-pill tp-amber" onClick={() => dispatch({type: 'root', id: 'more'})}>
+                    ⚙️ व्हॉल्ट
+                  </button>
+                </div>
+
+                {/* 10. Inline Search + Filter Pills + Expandable Customer Cards right on Home Screen! */}
+                <InlineCustomerCards
+                  ledger={ledger}
+                  month={selectedMonth}
+                  mask={mask}
+                  onCommit={onCommit}
+                  onOpenCustomer={id => dispatch({type: 'customer', id})}
+                  onNotifyError={onNotifyError}
+                />
+              </section>
+            ) : activeRoot === 'hub' ? (
+              <EnterpriseHubView onNavigate={id => dispatch({type: 'root', id})} />
+            ) : activeRoot === 'capital' ? (
+              <CapitalManagementView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+                onNavigate={id => dispatch({type: 'root', id})}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+              />
+            ) : activeRoot === 'interest' ? (
+              <InterestManagementView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+                onNavigate={id => dispatch({type: 'root', id})}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+              />
+            ) : activeRoot === 'transactions' ? (
+              <TransactionCenterView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+                onNavigate={id => dispatch({type: 'root', id})}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+              />
+            ) : activeRoot === 'notes' ? (
+              <SmartNotesCenterView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+                onNavigate={id => dispatch({type: 'root', id})}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+              />
+            ) : activeRoot === 'analytics' ? (
+              <BusinessAnalyticsView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+                onNavigate={id => dispatch({type: 'root', id})}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+              />
+            ) : activeRoot === 'security' ? (
+              <SecurityPrivacyCenterView
+                prefs={prefs}
+                privacyMode={nav.privacyMode}
+                emergencyReadOnly={emergencyReadOnly}
+                onTogglePrivacy={() => dispatch({type: 'privacy'})}
+                onUpdatePrefs={onUpdatePrefs}
+                onChangePin={onChangePin}
+                onToggleEmergencyReadOnly={onToggleEmergencyReadOnly}
+                onLockNow={onLockNow}
+                onNavigate={id => dispatch({type: 'root', id})}
+              />
+            ) : activeRoot === 'customers' || activeRoot === 'new' ? (
+              <CustomersView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+                initialShowCreate={activeRoot === 'new'}
+              />
+            ) : activeRoot === 'udhaari' ? (
+              <UdhaariView ledger={ledger} mask={mask} onCommit={onCommit} onNotifyError={onNotifyError} />
+            ) : activeRoot === 'collection' || activeRoot === 'day' ? (
+              <CollectionDayView
+                mode={activeRoot}
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+                onNotifyError={onNotifyError}
+              />
+            ) : activeRoot === 'cashbook' ? (
+              <CashbookView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+                onNotifyError={onNotifyError}
+              />
+            ) : activeRoot === 'months' ? (
+              <MonthsView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onCommit={onCommit}
+              />
+            ) : activeRoot === 'reports' ? (
+              <ReportsView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+              />
+            ) : activeRoot === 'smart' ? (
+              <SmartRemindersView
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+              />
+            ) : activeRoot === 'guardian' ? (
+              <GuardianView
+                repo={repo}
+                ledger={ledger}
+                month={selectedMonth}
+                mask={mask}
+                emergencyReadOnly={emergencyReadOnly}
+                availableStreams={availableStreams}
+                onOpenCustomer={id => dispatch({type: 'customer', id})}
+                onToggleEmergencyReadOnly={onToggleEmergencyReadOnly}
+                onSwitchRestoredStream={onSwitchRestoredStream}
+              />
+            ) : activeRoot === 'cloud' ? (
+              <CloudSyncView
+                repo={repo}
+                pendingDueCount={totalNotifCount}
+                onNotify={onNotify}
+                onNotifyError={onNotifyError}
+                onSwitchRestoredStream={onSwitchRestoredStream}
+              />
+            ) : activeRoot === 'more' ? (
+              <MoreVaultView
+                ledger={ledger}
+                layout={nav.layout}
+                prefs={prefs}
+                revision={revision}
+                segments={segments}
+                anchorShort={anchorShort}
+                onChangeLayout={layout => dispatch({type: 'layout', layout})}
+                onUpdatePrefs={onUpdatePrefs}
+                onOpenGuardian={() => dispatch({type: 'root', id: 'guardian'})}
+                onOpenSmart={() => dispatch({type: 'root', id: 'smart'})}
+                onOpenCloud={() => dispatch({type: 'root', id: 'cloud'})}
+                onCommit={onCommit}
+                onExportBackup={onExportBackup}
+                onChangePin={onChangePin}
+                onCreateDemoSandbox={onCreateDemoSandbox}
+              />
+            ) : (
+              <section className="card">
+                <h2>अचूक BigInt व्याज व EMI कॅल्क्युलेटर</h2>
+                <div className="grid-form">
+                  <label>मुद्दल (₹)<input value={principalText} onChange={e => setPrincipalText(e.target.value)} /></label>
+                  <label>व्याज दर (% मासिक)<input value={rateText} onChange={e => setRateText(e.target.value)} /></label>
+                  <label>कालावधी (महिने)<input value={monthsText} onChange={e => setMonthsText(e.target.value)} /></label>
+                  <label>
+                    पद्धत
+                    <select value={method} onChange={e => setMethod(e.target.value as 'flat' | 'reducing')}>
+                      <option value="reducing">Reducing</option>
+                      <option value="flat">Flat</option>
+                    </select>
+                  </label>
+                </div>
+                {calc.ok ? (
+                  <div className="metrics" style={{marginTop: 14}}>
+                    <article className="metric"><small>१ महिन्याचे सरळ व्याज</small><strong>{mask(formatPaise(calc.monthlySimple))}</strong></article>
+                    <article className="metric"><small>मासिक EMI</small><strong>{mask(formatPaise(calc.emiResult.nominal))}</strong></article>
+                    <article className="metric"><small>एकूण व्याज</small><strong>{mask(formatPaise(calc.emiResult.totalInterest))}</strong></article>
+                    <article className="metric"><small>एकूण परतफेड</small><strong>{mask(formatPaise(calc.emiResult.totalPayable))}</strong></article>
+                  </div>
+                ) : (
+                  <p className="error">योग्य आकडे टाका.</p>
+                )}
+              </section>
+            )}
+          </Suspense>
+        </ViewErrorBoundary>
+      </main>
+
+      {/* Left Slide-out Drawer Menu matching screenshot 1000451428.jpg */}
+      {nav.overlay === 'menu' && (
+        <div
+          className="vcmd-drawer-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={e => {
+            if (e.target === e.currentTarget) dispatch({type: 'close'});
+          }}
+        >
+          <aside className="vcmd-left-drawer">
+            <div className="vcmd-drawer-head">
+              <div>
+                <strong>{effectiveBizName}</strong>
+                <div className="sub">{bizProfile.ownerName || 'Enterprise Business OS'}</div>
+              </div>
+              <div className="actions">
+                <button type="button" className="vcmd-mini-pill" onClick={() => dispatch({type: 'root', id: 'more'})}>
+                  प्रोफाईल ▸
+                </button>
+                <button type="button" className="vcmd-icon-circle" onClick={() => dispatch({type: 'close'})}>
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div className="vcmd-drawer-section-label">मुख्य साधने</div>
+            <div className="vcmd-drawer-2col">
+              <button type="button" className="vcmd-dtool dt-dark" onClick={() => dispatch({type: 'root', id: 'new'})}>
+                + नवीन ग्राहक
               </button>
-            );
-          })}
-        </nav>
-      </div>
+              <button type="button" className="vcmd-dtool dt-green" onClick={() => dispatch({type: 'root', id: 'collection'})}>
+                ⚡ जलद वसुली
+              </button>
+              <button type="button" className="vcmd-dtool dt-blue" onClick={() => { dispatch({type: 'close'}); triggerMarathiVoiceCommand(); }}>
+                🎙️ Voice जमा
+              </button>
+              <button type="button" className="vcmd-dtool dt-slate" onClick={() => dispatch({type: 'root', id: 'smart'})}>
+                📷 OCR स्कॅनर
+              </button>
+              <button type="button" className="vcmd-dtool dt-purple" onClick={() => dispatch({type: 'root', id: 'udhaari'})}>
+                🤝 उधारी ({openUdhaaris.length})
+              </button>
+              <button type="button" className="vcmd-dtool dt-orange" onClick={() => dispatch({type: 'root', id: 'cloud'})}>
+                📱 मोबाईल अ‍ॅप
+              </button>
+            </div>
+
+            <div className="vcmd-drawer-section-label">अहवाल व स्मार्ट साधने</div>
+            <div className="vcmd-drawer-list">
+              <button type="button" className="vcmd-drow drow-green" onClick={() => dispatch({type: 'root', id: 'analytics'})}>
+                🩺 Business Health Score (0-100)
+              </button>
+              <button type="button" className="vcmd-drow drow-teal" onClick={() => dispatch({type: 'root', id: 'guardian'})}>
+                🛡️ स्वतंत्र आर्थिक पडताळणी (Audit)
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'analytics'})}>
+                📈 वार्षिक Analytics व नफा चार्ट
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'smart'})}>
+                🔔 Smart Notification Center
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'more'})}>
+                🎛️ सानुकूल डॅशबोर्ड लेआउट
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'smart'})}>
+                🎯 Customer Risk Radar ({riskTotalCount})
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'interest'})}>
+                🧮 सरळ व्याज कॅल्क्युलेटर
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'months'})}>
+                📅 महिना नोंदी (नवीन / मुद्दल / व्याज)
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'reports'})}>
+                📄 Master A4 Portrait PDF
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'reports'})}>
+                📊 महिनावार Excel / CSV
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'cashbook'})}>
+                📒 रोजचा कॅशबुक
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'calculator'})}>
+                🔢 EMI कॅल्क्युलेटर
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'smart'})}>
+                ⏰ 10/4/6 Push व WhatsApp रिमाइंडर
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'smart'})}>
+                💬 एकत्रित WhatsApp वसुली रांग
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'smart'})}>
+                📲 बँक SMS / UPI नोंदी पार्सर
+              </button>
+            </div>
+
+            <div className="vcmd-drawer-section-label">सुरक्षा, बॅकअप व सिस्टम</div>
+            <div className="vcmd-drawer-list">
+              <button type="button" className="vcmd-drow drow-orange" onClick={() => dispatch({type: 'root', id: 'guardian'})}>
+                🛡️ System Guardian व Crash Monitor
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'security'})}>
+                ℹ️ System Information (तांत्रिक माहिती)
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'day'})}>
+                संध्याकाळचा ताळमेळ व पडताळणी
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'months'})}>
+                महिना बंद व रोलबॅक
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'cloud'})}>
+                💾 Backup & Recovery Center (Vault)
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'more'})}>
+                ⚙️ सेटिंग्ज, PIN / फिंगरप्रिंट व मोड
+              </button>
+              <button type="button" className="vcmd-drow" onClick={() => dispatch({type: 'root', id: 'more'})}>
+                ♻️ Recycle Bin ({recycledCount}) व Audit Log
+              </button>
+              <button type="button" className="vcmd-drow drow-signout" onClick={onLockNow}>
+                🚪 सुरक्षित लॉगआउट (Sign Out)
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* 5-Tab Bottom Bar matching screenshot 1000451430.jpg: Home | Months | + नवीन | कॅशबुक | वसुली */}
+      <nav className="vcmd-bottom-bar no-print" aria-label="Primary Navigation">
+        {BOTTOM_BARS[nav.layout].map(id => {
+          const meta = BOTTOM_TAB_META[id];
+          const isCenterNew = id === 'new';
+          const isCurrent =
+            activeRoot === id ||
+            (id === 'home' && primarySection === 'home' && activeRoot === 'home');
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`vcmd-btab ${isCenterNew ? 'center-new' : ''} ${isCurrent ? 'active' : ''}`}
+              aria-current={isCurrent ? 'page' : undefined}
+              onClick={() => dispatch({type: 'root', id})}
+            >
+              <span className="vcmd-btab-icon">{meta.icon}</span>
+              <span>{meta.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }
