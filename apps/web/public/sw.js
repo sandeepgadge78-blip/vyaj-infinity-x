@@ -1,6 +1,6 @@
 // Smart Stale-While-Revalidate Production Offline-First Service Worker (v2.2.0).
 // Caches Vite-built JS/CSS/PNG chunks at runtime for instant offline boot & zero-lag reloads.
-const CACHE_NAME = 'vyaj-infinity-x-v2-2-1';
+const CACHE_NAME = 'vyaj-infinity-x-v2-2-2';
 const SHELL_URLS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {

@@ -52,6 +52,6 @@ describe('Enterprise Business OS UI, Themes, 16 Modules & Navigation Integration
 
     const backHome = navTransition(first, {type: 'back'});
     expect(backHome.state.screen).toEqual({kind: 'root', id: 'home'});
-    expect(BOTTOM_BARS.advanced).toEqual(['home', 'customers', 'transactions', 'reports', 'hub']);
+    expect(BOTTOM_BARS.advanced).toEqual(['home', 'months', 'new', 'cashbook', 'collection']);
   });
 });
